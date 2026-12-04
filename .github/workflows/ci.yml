@@ -1,0 +1,46 @@
+name: Verify iOS
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check Swift formatting
+        run: swift format lint --configuration .swift-format --strict --recursive Sources Tests GroundlogApp GroundlogUITests
+      - run: swift test
+      - name: Validate metadata
+        run: |
+          plutil -lint Groundlog.xcodeproj/project.pbxproj Resources/PrivacyInfo.xcprivacy
+          xcodebuild -version
+      - name: Test on iPhone simulator
+        run: |
+          xcodebuild test -project Groundlog.xcodeproj -scheme Groundlog \
+            -destination 'platform=iOS Simulator,name=iPhone 16,OS=18.5' \
+            -derivedDataPath build/DerivedData -resultBundlePath build/UITests.xcresult
+      - name: Archive device build
+        run: |
+          xcodebuild archive -project Groundlog.xcodeproj -scheme Groundlog \
+            -destination 'generic/platform=iOS' -archivePath build/Groundlog.xcarchive \
+            CODE_SIGNING_ALLOWED=NO
+          ditto -c -k --keepParent build/Groundlog.xcarchive build/Groundlog-unsigned.xcarchive.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Groundlog-unsigned-xcarchive
+          path: build/Groundlog-unsigned.xcarchive.zip
+          retention-days: 7
