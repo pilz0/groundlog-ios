@@ -213,4 +213,52 @@ extension ClientTests {
             XCTFail("Missing record accepted")
         } catch let error as GroundlogError { XCTAssertEqual(error, .http(404)) }
     }
+
+    func testSiteErrorLimitsModerationActionsAndJPEGValidation() async throws {
+        let server = try Endpoint("https://finds.example")
+        let credentials = DeviceCredentials(server: server, username: "alice", token: token)
+
+        let shortErrorClient = FindsClient(
+            server: server, credentials: nil, transport: Recorder(#"{"error":"Bad request"}"#, status: 400))
+        do {
+            _ = try await shortErrorClient.find(id: 1)
+            XCTFail("Expected server error")
+        } catch let error as GroundlogError { XCTAssertEqual(error, .server("Bad request")) }
+
+        let longError = String(repeating: "x", count: 201)
+        let longErrorClient = FindsClient(
+            server: server, credentials: nil, transport: Recorder(#"{"error":"\#(longError)"}"#, status: 400))
+        do {
+            _ = try await longErrorClient.find(id: 1)
+            XCTFail("Expected HTTP status fallback")
+        } catch let error as GroundlogError { XCTAssertEqual(error, .http(400)) }
+
+        let recorder = Recorder("{}")
+        let client = FindsClient(server: server, credentials: credentials, transport: recorder)
+        try await client.delete(id: 7)
+        try await client.report(id: 7)
+        try await client.block(username: "bob")
+        let requests = await recorder.history
+        XCTAssertEqual(requests.map(\.httpMethod), ["DELETE", "POST", "POST"])
+        XCTAssertEqual(requests.map { $0.url?.path }, ["/v1/finds/7", "/v1/finds/7/report", "/v1/blocks"])
+        let blockBody = try JSONDecoder().decode([String: String].self, from: XCTUnwrap(requests[2].httpBody))
+        XCTAssertEqual(blockBody, ["username": "bob"])
+
+        var badDraft = FindDraft()
+        badDraft.substance = "Unknown"
+        badDraft.photo = Data("not a jpeg".utf8)
+        do {
+            _ = try await client.publish(badDraft)
+            XCTFail("Accepted non-JPEG upload")
+        } catch let error as GroundlogError { XCTAssertEqual(error, .invalidPhoto) }
+        let afterBadDraft = await recorder.history
+        XCTAssertEqual(afterBadDraft.count, 3)
+
+        let badPhotoClient = FindsClient(
+            server: server, credentials: nil, transport: Recorder("not a jpeg", status: 200))
+        do {
+            _ = try await badPhotoClient.photo(id: 7)
+            XCTFail("Accepted non-JPEG download")
+        } catch let error as GroundlogError { XCTAssertEqual(error, .invalidPhoto) }
+    }
 }

@@ -20,7 +20,7 @@ public enum GroundlogError: Error, LocalizedError, Equatable, Sendable {
         case .responseTooLarge: return "The server response is too large."
         case .invalidResponse: return "The server returned an unexpected response."
         case .http(401), .http(403): return "Access denied. Check the credentials configured for this service."
-        case .http(404): return "This find is no longer available."
+        case .http(404): return "The requested endpoint or item was not found (HTTP 404)."
         case .http(429): return "Too many requests. Try again shortly."
         case .http(let code): return "The server returned HTTP \(code)."
         case .server(let message): return message
@@ -99,6 +99,14 @@ public struct DeviceCredentials: Sendable {
         self.server = server
         self.username = username
         self.token = token
+    }
+
+    public static func isValidUsername(_ value: String) -> Bool {
+        value.range(of: #"^[a-z0-9_]{3,30}$"#, options: .regularExpression) != nil
+    }
+
+    public static func isValidToken(_ value: String) -> Bool {
+        value.utf8.count == 43 && value.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil
     }
 }
 

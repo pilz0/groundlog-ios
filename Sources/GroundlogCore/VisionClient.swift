@@ -42,6 +42,15 @@ public struct VisionProfile: Codable, Hashable, Sendable {
         self.baseURL = baseURL
         self.model = model
     }
+
+    public static func isValidModel(_ raw: String, for provider: VisionProvider) -> Bool {
+        let model = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !model.isEmpty, model.utf8.count <= 150 else { return false }
+        guard provider == .gemini else { return true }
+        let allowed = CharacterSet(
+            charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._")
+        return model.unicodeScalars.allSatisfy(allowed.contains) && model != "." && model != ".."
+    }
 }
 
 public struct VisionCredentials: Sendable {
@@ -51,6 +60,10 @@ public struct VisionCredentials: Sendable {
     public init(endpoint: Endpoint, key: String) {
         self.endpoint = endpoint
         self.key = key
+    }
+
+    public static func isValidKey(_ value: String) -> Bool {
+        !value.isEmpty && value.utf8.count <= 4096 && value.utf8.allSatisfy { (0x21...0x7e).contains($0) }
     }
 }
 
@@ -82,10 +95,77 @@ public struct VisionClient: Sendable {
         self.transport = transport
     }
 
+    public static func listModels(
+        provider: VisionProvider, baseURL: Endpoint, credentials: VisionCredentials
+    ) async throws -> [String] {
+        try await listModels(
+            provider: provider, baseURL: baseURL, credentials: credentials, transport: PrivateTransport())
+    }
+
+    static func listModels(
+        provider: VisionProvider, baseURL: Endpoint, credentials: VisionCredentials,
+        transport: any HTTPTransport
+    ) async throws -> [String] {
+        guard credentials.endpoint == baseURL else { throw GroundlogError.mismatchedEndpoint }
+        guard VisionCredentials.isValidKey(credentials.key) else { throw GroundlogError.invalidCredentials }
+        let query: [URLQueryItem] = provider == .gemini ? [.init(name: "pageSize", value: "100")] : []
+        var request = URLRequest(url: try baseURL.appending(["models"], query: query))
+        request.timeoutInterval = 30
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        for (field, value) in authHeaders(for: provider, key: credentials.key) {
+            request.setValue(value, forHTTPHeaderField: field)
+        }
+        let result = try await transport.send(request, limit: 512 * 1024)
+        guard (200...299).contains(result.status) else { throw GroundlogError.http(result.status) }
+        return try parseModels(result.body, provider: provider)
+    }
+
+    private static func authHeaders(for provider: VisionProvider, key: String) -> [String: String] {
+        switch provider {
+        case .gemini: return ["x-goog-api-key": key]
+        case .anthropic: return ["x-api-key": key, "anthropic-version": "2023-06-01"]
+        case .compatible: return ["Authorization": "Bearer " + key]
+        }
+    }
+
+    private static func parseModels(_ data: Data, provider: VisionProvider) throws -> [String] {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw GroundlogError.invalidResponse
+        }
+        let rawIDs: [String]
+        switch provider {
+        case .gemini:
+            guard let models = json["models"] as? [[String: Any]] else { throw GroundlogError.invalidResponse }
+            rawIDs = models.compactMap { item in
+                if let methods = item["supportedGenerationMethods"] as? [String],
+                    !methods.contains("generateContent")
+                {
+                    return nil
+                }
+                guard let name = item["name"] as? String else { return nil }
+                return name.hasPrefix("models/") ? String(name.dropFirst("models/".count)) : name
+            }
+        case .anthropic, .compatible:
+            guard let items = json["data"] as? [[String: Any]] else { throw GroundlogError.invalidResponse }
+            rawIDs = items.compactMap { $0["id"] as? String }
+        }
+        var seen = Set<String>()
+        let valid = rawIDs.compactMap { raw -> String? in
+            let id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard VisionProfile.isValidModel(id, for: provider),
+                !id.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }),
+                seen.insert(id).inserted
+            else { return nil }
+            return id
+        }
+        return Array(valid.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.prefix(200))
+    }
+
     public func readLabel(jpeg: Data) async throws -> LabelSuggestions {
         try validateJPEG(jpeg)
         let request = try makeRequest(jpeg: jpeg)
-        let result = try await transport.send(request, limit: 128 * 1024)
+        let result = try await transport.send(request, limit: 512 * 1024)
         guard (200...299).contains(result.status) else { throw GroundlogError.http(result.status) }
         return try readResponse(result.body)
     }
@@ -101,53 +181,48 @@ public struct VisionClient: Sendable {
 
     private func makeRequest(jpeg: Data) throws -> URLRequest {
         guard credentials.endpoint == profile.baseURL else { throw GroundlogError.mismatchedEndpoint }
-        guard !credentials.key.isEmpty, credentials.key.utf8.count <= 4096,
-            credentials.key.utf8.allSatisfy({ (0x21...0x7e).contains($0) })
-        else { throw GroundlogError.invalidCredentials }
+        guard VisionCredentials.isValidKey(credentials.key) else { throw GroundlogError.invalidCredentials }
         let model = profile.model.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !model.isEmpty, model.utf8.count <= 150 else { throw GroundlogError.unsupportedModel }
+        guard VisionProfile.isValidModel(model, for: profile.provider) else {
+            throw GroundlogError.unsupportedModel
+        }
         let imageData = jpeg.base64EncodedString()
         let url: URL
         let body: [String: Any]
-        let headers: [String: String]
         switch profile.provider {
         case .gemini:
-            let allowed = CharacterSet(
-                charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._")
-            guard model.unicodeScalars.allSatisfy(allowed.contains), model != ".", model != ".."
-            else { throw GroundlogError.unsupportedModel }
             url = try profile.baseURL.appending(["models", model + ":generateContent"])
-            headers = ["x-goog-api-key": credentials.key]
             let parts: [[String: Any]] = [
                 ["text": Self.instructions],
                 ["inlineData": ["mimeType": "image/jpeg", "data": imageData]],
             ]
             body = [
                 "contents": [["role": "user", "parts": parts]],
-                "generationConfig": ["responseMimeType": "application/json", "maxOutputTokens": 700],
+                "generationConfig": ["responseMimeType": "application/json", "maxOutputTokens": 2048],
             ]
         case .anthropic:
             url = try profile.baseURL.appending(["messages"])
-            headers = ["x-api-key": credentials.key, "anthropic-version": "2023-06-01"]
             let content: [[String: Any]] = [
                 ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": imageData]],
                 ["type": "text", "text": Self.instructions],
             ]
-            body = ["model": model, "max_tokens": 700, "messages": [["role": "user", "content": content]]]
+            body = ["model": model, "max_tokens": 2048, "messages": [["role": "user", "content": content]]]
         case .compatible:
             url = try profile.baseURL.appending(["chat", "completions"])
-            headers = ["Authorization": "Bearer " + credentials.key]
             let content: [[String: Any]] = [
                 ["type": "text", "text": Self.instructions],
                 ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + imageData]],
             ]
-            body = ["model": model, "max_tokens": 700, "messages": [["role": "user", "content": content]]]
+            body = ["model": model, "max_tokens": 2048, "messages": [["role": "user", "content": content]]]
         }
         var request = URLRequest(url: url)
+        request.timeoutInterval = 120
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        for (field, value) in headers { request.setValue(value, forHTTPHeaderField: field) }
+        for (field, value) in Self.authHeaders(for: profile.provider, key: credentials.key) {
+            request.setValue(value, forHTTPHeaderField: field)
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         return request
     }
@@ -181,17 +256,33 @@ public struct VisionClient: Sendable {
                 output = content as? String
             }
         }
-        // Providers may wrap a single JSON object in Markdown or explanatory prose.
+        // Providers may wrap a single JSON object in Markdown, <think> blocks, or explanatory prose.
         // Decoding the entire brace-delimited slice also rejects multiple competing objects.
-        guard let output, output.utf8.count <= 16_384, let first = output.firstIndex(of: "{"),
-            let last = output.lastIndex(of: "}"), first < last,
-            let raw = try? JSONDecoder().decode(LabelSuggestions.self, from: Data(output[first...last].utf8))
+        guard let rawOutput = output else { throw GroundlogError.invalidResponse }
+        let cleaned = stripThoughtBlocks(rawOutput)
+        guard cleaned.utf8.count <= 65_536, let first = cleaned.firstIndex(of: "{"),
+            let last = cleaned.lastIndex(of: "}"), first < last,
+            let object = try? JSONSerialization.jsonObject(with: Data(cleaned[first...last].utf8)) as? [String: Any]
         else { throw GroundlogError.invalidResponse }
         let result = LabelSuggestions(
-            substance: supported(raw.substance), dose: supported(raw.dose),
-            brand: supported(raw.brand))
+            substance: parseField(object["substance"]),
+            dose: parseField(object["dose"]),
+            brand: parseField(object["brand"]))
         guard !result.isEmpty else { throw GroundlogError.unreadableLabel }
         return result
+    }
+
+    private func stripThoughtBlocks(_ text: String) -> String {
+        text.replacingOccurrences(
+            of: #"<think>[\s\S]*?</think>"#, with: "", options: [.regularExpression, .caseInsensitive])
+    }
+
+    private func parseField(_ raw: Any?) -> LabelSuggestion? {
+        guard let dict = raw as? [String: Any],
+            let value = dict["value"] as? String,
+            let evidence = dict["evidence"] as? String
+        else { return nil }
+        return supported(LabelSuggestion(value: value, evidence: evidence))
     }
 
     private func supported(_ item: LabelSuggestion?) -> LabelSuggestion? {

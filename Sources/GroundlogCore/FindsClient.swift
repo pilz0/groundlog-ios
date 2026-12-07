@@ -25,15 +25,15 @@ public struct FindsClient: Sendable {
         limit: Int = 512 * 1024
     ) async throws -> Data {
         var request = URLRequest(url: try server.appending(["v1"] + components, query: query))
+        request.timeoutInterval = 30
         request.httpMethod = method
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         if let credentials {
             guard credentials.server == server else { throw GroundlogError.mismatchedEndpoint }
-            guard credentials.username.range(of: #"^[a-z0-9_]{3,30}$"#, options: .regularExpression) != nil,
-                credentials.token.utf8.count == 43,
-                credentials.token.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil
+            guard DeviceCredentials.isValidUsername(credentials.username),
+                DeviceCredentials.isValidToken(credentials.token)
             else { throw GroundlogError.invalidCredentials }
             let auth = Data("\(credentials.username):\(credentials.token)".utf8).base64EncodedString()
             request.setValue("Basic " + auth, forHTTPHeaderField: "Authorization")
@@ -154,14 +154,14 @@ public struct FindsClient: Sendable {
     }
 
     private func decode<T: Decodable>(_ type: T.Type, data: Data) throws -> T {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let whole = ISO8601DateFormatter()
+        whole.formatOptions = [.withInternetDateTime]
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { input in
             let text = try input.singleValueContainer().decode(String.self)
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let date = formatter.date(from: text) { return date }
-            formatter.formatOptions = [.withInternetDateTime]
-            if let date = formatter.date(from: text) { return date }
+            if let date = fractional.date(from: text) ?? whole.date(from: text) { return date }
             throw GroundlogError.invalidResponse
         }
         do { return try decoder.decode(type, from: data) } catch { throw GroundlogError.invalidResponse }

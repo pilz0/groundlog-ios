@@ -8,19 +8,27 @@ struct GroundlogApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Group {
-                if state.credentialsReady {
+            ZStack {
+                if state.initialized {
                     HomeView()
-                } else if let problem = state.credentialProblem {
-                    ContentUnavailableView {
-                        Label("Couldn’t open credentials", systemImage: "lock")
-                    } description: {
-                        Text(problem)
-                    } actions: {
-                        Button("Try again") { Task { await state.loadCredentialsIfNeeded() } }
+                        .allowsHitTesting(state.credentialsReady)
+                        .accessibilityHidden(!state.credentialsReady)
+                }
+                if !state.credentialsReady {
+                    ZStack {
+                        Color(.systemBackground).ignoresSafeArea()
+                        if let problem = state.credentialProblem {
+                            ContentUnavailableView {
+                                Label("Couldn’t open credentials", systemImage: "lock")
+                            } description: {
+                                Text(problem)
+                            } actions: {
+                                Button("Try again") { Task { await state.loadCredentialsIfNeeded() } }
+                            }
+                        } else {
+                            ProgressView("Opening journal…")
+                        }
                     }
-                } else {
-                    ProgressView("Opening journal…")
                 }
             }
             .environmentObject(state)
@@ -88,19 +96,6 @@ struct HomeView: View {
             } label: {
                 Label("Log a find", systemImage: "plus")
             }
-        }
-    }
-}
-
-struct Notice: Identifiable {
-    let id = UUID()
-    let message: String
-}
-
-extension View {
-    func notice(_ value: Binding<Notice?>) -> some View {
-        alert(item: value) { notice in
-            Alert(title: Text("Groundlog"), message: Text(notice.message), dismissButton: .default(Text("OK")))
         }
     }
 }
