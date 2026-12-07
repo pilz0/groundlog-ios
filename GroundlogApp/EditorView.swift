@@ -261,7 +261,7 @@ struct EditorView: View {
                 Button("Done") { focused = nil }
             }
         }
-        .interactiveDismissDisabled(publishing || model.changes > 0 || model.restored || importing || reading)
+        .interactiveDismissDisabled(publishing)
         .onAppear {
             do {
                 try model.open(connection: state.connection, existing: existing)
