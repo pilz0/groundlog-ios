@@ -293,4 +293,98 @@ extension VisionTests {
         XCTAssertEqual(result.dose?.value, "400 mg")
         XCTAssertNil(result.brand)
     }
+
+    func testOCRFirstSkipsImageUploadAndAllowsInferredValuesGroundedInOCR() async throws {
+        let ocr = "Ibupr0fen 400 mg\nratiophrm"
+        let reply = """
+            {"substance":{"value":"Ibuprofen","evidence":"Ibupr0fen 400 mg"},"dose":{"value":"400 mg","evidence":"Ibupr0fen 400 mg"},"brand":{"value":"ratiopharm","evidence":"ratiophrm"},"needImage":false}
+            """
+        for provider in VisionProvider.allCases {
+            let endpoint = try Endpoint(provider.defaultBaseURL)
+            let profile = VisionProfile(provider: provider, baseURL: endpoint, model: "fixture")
+            let counter = RequestCounter()
+            let stub = ProviderStub { request in
+                let count = counter.increment()
+                XCTAssertEqual(count, 1)
+                let rawBody = String(decoding: try XCTUnwrap(request.httpBody), as: UTF8.self)
+                XCTAssertTrue(rawBody.contains("Ibupr0fen 400 mg"))
+                XCTAssertFalse(rawBody.contains("inlineData"))
+                XCTAssertFalse(rawBody.contains("image_url"))
+                XCTAssertFalse(rawBody.contains("base64"))
+                let response: [String: Any]
+                switch provider {
+                case .gemini:
+                    response = ["candidates": [["content": ["parts": [["text": reply]]]]]]
+                case .anthropic:
+                    response = ["content": [["type": "text", "text": reply]]]
+                case .compatible:
+                    response = ["choices": [["message": ["content": reply]]]]
+                }
+                return HTTPResult(status: 200, body: try JSONSerialization.data(withJSONObject: response))
+            }
+            let client = VisionClient(
+                profile: profile, credentials: .init(endpoint: endpoint, key: "fixture-key"), transport: stub)
+            let result = try await client.readLabel(jpeg: jpeg, ocrText: ocr)
+            XCTAssertEqual(result.substance?.value, "Ibuprofen")
+            XCTAssertEqual(result.dose?.value, "400 mg")
+            XCTAssertEqual(result.brand?.value, "ratiopharm")
+            XCTAssertEqual(counter.value, 1)
+        }
+    }
+
+    func testGarbageOCRFallsBackToFullImageWhenNeedImageOrUngrounded() async throws {
+        let endpoint = try Endpoint("https://vision.example/v1")
+        let profile = VisionProfile(provider: .compatible, baseURL: endpoint, model: "fixture")
+        let ocrReplies = [
+            #"{"substance":null,"dose":null,"brand":null,"needImage":true}"#,
+            #"{"substance":{"value":"Aspirin","evidence":"invented quote not in ocr"},"needImage":false}"#,
+        ]
+        for ocrReply in ocrReplies {
+            let counter = RequestCounter()
+            let stub = ProviderStub { request in
+                let step = counter.increment()
+                let json = try XCTUnwrap(
+                    JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
+                let messages = try XCTUnwrap(json["messages"] as? [[String: Any]])
+                let content = messages.first?["content"]
+                if step == 1 {
+                    XCTAssertTrue((content as? String)?.contains("||| ### %%%") == true)
+                    let data = try JSONSerialization.data(withJSONObject: [
+                        "choices": [["message": ["content": ocrReply]]]
+                    ])
+                    return HTTPResult(status: 200, body: data)
+                } else {
+                    let parts = try XCTUnwrap(content as? [[String: Any]])
+                    XCTAssertEqual(
+                        (parts.last?["image_url"] as? [String: String])?["url"], "data:image/jpeg;base64,/9j/4P/Z")
+                    let imageReply =
+                        #"{"brand":{"value":"ACME","evidence":"Brand: ACME"},"dose":{"value":"20 mg","evidence":"Strength: 20 mg"}}"#
+                    let data = try JSONSerialization.data(withJSONObject: [
+                        "choices": [["message": ["content": imageReply]]]
+                    ])
+                    return HTTPResult(status: 200, body: data)
+                }
+            }
+            let client = VisionClient(
+                profile: profile, credentials: .init(endpoint: endpoint, key: "fixture-key"), transport: stub)
+            let result = try await client.readLabel(jpeg: jpeg, ocrText: "||| ### %%%")
+            XCTAssertEqual(counter.value, 2)
+            XCTAssertEqual(result.brand?.value, "ACME")
+            XCTAssertEqual(result.dose?.value, "20 mg")
+        }
+    }
+}
+
+private final class RequestCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    func increment() -> Int {
+        lock.withLock {
+            count += 1
+            return count
+        }
+    }
+
+    var value: Int { lock.withLock { count } }
 }

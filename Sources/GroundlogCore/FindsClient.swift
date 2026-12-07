@@ -117,7 +117,7 @@ public struct FindsClient: Sendable {
         if let photo = draft.photo {
             try validateJPEG(photo)
             payload["photo"] = photo.base64EncodedString()
-        } else if draft.removePhoto {
+        } else if draft.removePhoto, id != nil {
             payload["photo"] = ""
         }
         var path = ["finds"]

@@ -4,13 +4,19 @@ import SwiftUI
 
 @MainActor private final class DraftModel: ObservableObject {
     @Published var draft = FindDraft() {
-        didSet { if ready && oldValue != draft { changes += 1 } }
+        didSet {
+            if ready && oldValue != draft {
+                changes += 1
+                revision += 1
+            }
+        }
     }
     @Published private(set) var changes = 0
     @Published private(set) var ready = false
     @Published private(set) var restored = false
     private var store: DraftStore?
     private var finished = false
+    private var revision = 0
     private var written = 0
 
     func open(connection: ConnectionSettings, existing: Find?) throws {
@@ -39,33 +45,35 @@ import SwiftUI
     }
 
     func discardRestoredEdit(_ existing: Find) throws {
-        try store?.clear()
+        revision += 1
+        try store?.clear(through: revision, closing: false)
         ready = false
         draft = Self.startingDraft(existing)
         changes = 0
-        written = 0
+        written = revision
         restored = false
         ready = true
     }
 
     func save() throws {
-        guard ready, !finished, changes != written else { return }
-        try store?.save(draft)
-        written = changes
+        guard ready, !finished, revision != written else { return }
+        try store?.save(draft, version: revision)
+        written = revision
     }
 
     func saveInBackground() async throws {
-        guard ready, !finished, changes != written, let store else { return }
+        guard ready, !finished, revision != written, let store else { return }
         let snapshot = draft
-        let target = changes
-        try await Task.detached(priority: .utility) { try store.save(snapshot) }.value
+        let target = revision
+        try await Task.detached(priority: .utility) { try store.save(snapshot, version: target) }.value
         guard !finished else { return }
         if target > written { written = target }
     }
 
     func finish() throws {
         finished = true
-        do { try store?.clear() } catch {
+        revision += 1
+        do { try store?.clear(through: revision, closing: true) } catch {
             finished = false
             throw error
         }
@@ -100,6 +108,7 @@ struct EditorView: View {
     @State private var reading = false
     @State private var readingTask: Task<Void, Never>?
     @State private var photoLocation: String?
+    @State private var photoCoordinate: PhotoCoordinate?
     @State private var locatingPhoto = false
     @State private var locationTask: Task<Void, Never>?
     private enum EditorAlert {
@@ -140,7 +149,9 @@ struct EditorView: View {
                 Text("Photograph")
             } footer: {
                 if model.draft.photo != nil {
-                    Text("Metadata is stripped before upload. Read Label sends this photo to your chosen provider.")
+                    Text(
+                        "Metadata is stripped before upload. Read Label extracts text on this device first and sends the photo only if the text is unreadable."
+                    )
                 }
             }
 
@@ -222,6 +233,12 @@ struct EditorView: View {
                         model.draft.location = photoLocation
                     } label: {
                         Label("Use \(photoLocation) from Photo", systemImage: "location")
+                    }
+                } else if let photoCoordinate, !locatingPhoto {
+                    Button {
+                        lookupPhotoLocation(photoCoordinate, version: photoVersion)
+                    } label: {
+                        Label("Look Up Photo City", systemImage: "location")
                     }
                 }
             } header: {
@@ -314,6 +331,7 @@ struct EditorView: View {
                         cancelReading()
                         cancelLocationLookup()
                         photoLocation = nil
+                        photoCoordinate = nil
                         photoVersion += 1
                         importing = false
                         selection = nil
@@ -407,6 +425,7 @@ struct EditorView: View {
                 cancelReading()
                 cancelLocationLookup()
                 photoLocation = nil
+                photoCoordinate = nil
                 selection = nil
                 importing = false
                 photoVersion += 1
@@ -425,6 +444,7 @@ struct EditorView: View {
         cancelReading()
         cancelLocationLookup()
         photoLocation = nil
+        photoCoordinate = nil
         review = nil
         importing = true
         photoVersion += 1
@@ -440,18 +460,11 @@ struct EditorView: View {
             model.draft.removePhoto = false
             review = nil
             if let location = prepared.location {
-                applyPhotoLocation(location)
+                photoLocation = location
             } else if let coordinate = prepared.coordinate {
-                lookupPhotoLocation(coordinate, version: version)
+                photoCoordinate = coordinate
             }
         } catch { if !Task.isCancelled { activeAlert = .notice(error.localizedDescription) } }
-    }
-
-    private func applyPhotoLocation(_ location: String) {
-        photoLocation = location
-        if model.draft.location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            model.draft.location = location
-        }
     }
 
     private func lookupPhotoLocation(_ coordinate: PhotoCoordinate, version: Int) {
@@ -466,7 +479,9 @@ struct EditorView: View {
             guard let location = await PhotoLocation.lookup(for: coordinate),
                 !Task.isCancelled, version == photoVersion
             else { return }
-            applyPhotoLocation(location)
+            photoLocation = location
+            photoCoordinate = nil
+            model.draft.location = location
         }
     }
 
@@ -514,7 +529,10 @@ struct EditorView: View {
                 }
             }
             do {
-                let suggestions = try await state.visionClient().readLabel(jpeg: jpeg)
+                let client = try state.visionClient()
+                let ocrText = await PhotoText.recognize(jpeg: jpeg)
+                guard !Task.isCancelled, version == photoVersion else { return }
+                let suggestions = try await client.readLabel(jpeg: jpeg, ocrText: ocrText)
                 guard !Task.isCancelled, version == photoVersion else { return }
                 review = LabelReading(imageVersion: version, suggestions: suggestions)
             } catch {

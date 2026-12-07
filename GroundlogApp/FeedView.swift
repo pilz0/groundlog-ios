@@ -22,6 +22,7 @@ struct FeedView: View {
     @State private var hasMore = false
     @State private var loading = false
     @State private var error: String?
+    @State private var failedReset = false
     @State private var generation = UUID()
     @State private var displayedScope: FeedScope?
 
@@ -88,7 +89,7 @@ struct FeedView: View {
                                 HStack {
                                     Text(error).font(.footnote).foregroundStyle(.secondary)
                                     Spacer()
-                                    Button("Retry") { Task { await load(reset: false) } }.font(.footnote)
+                                    Button("Retry") { Task { await load(reset: failedReset) } }.font(.footnote)
                                 }
                             } else if hasMore {
                                 ProgressView()
@@ -156,6 +157,7 @@ struct FeedView: View {
             hasMore = rows.count == 25
         } catch {
             if !Task.isCancelled && generation == ticket && query.scope == scope {
+                self.failedReset = reset
                 self.error = error.localizedDescription
             }
         }

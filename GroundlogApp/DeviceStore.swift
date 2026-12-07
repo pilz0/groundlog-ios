@@ -104,7 +104,13 @@ struct ProviderSettings: Codable, Hashable {
     var endpoint = VisionProvider.gemini.defaultBaseURL
     var model = VisionProvider.gemini.defaultModel
 
-    var keySlot: String { DeviceSecrets.account("vision", provider.displayName, endpoint) }
+    static func keySlot(provider: VisionProvider, endpoint: String) -> String {
+        let trimmed = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let canonical = (try? Endpoint(trimmed).absoluteString) ?? trimmed
+        return DeviceSecrets.account("vision", provider.displayName, canonical)
+    }
+
+    var keySlot: String { Self.keySlot(provider: provider, endpoint: endpoint) }
 
     func normalized() throws -> Self {
         var result = self
@@ -250,14 +256,12 @@ struct ProviderSettings: Codable, Hashable {
     }
 
     func hasSavedKey(for settings: ProviderSettings) -> Bool {
-        let slot = (try? settings.normalized())?.keySlot ?? settings.keySlot
-        guard let key = try? DeviceSecrets.read(slot) else { return false }
+        guard let key = try? DeviceSecrets.read(settings.keySlot) else { return false }
         return !key.isEmpty
     }
 
     func forgetProviderKey(for settings: ProviderSettings) throws {
-        let slot = (try? settings.normalized())?.keySlot ?? settings.keySlot
-        try DeviceSecrets.remove(slot)
+        try DeviceSecrets.remove(settings.keySlot)
         keyRevision += 1
     }
 
@@ -305,7 +309,7 @@ struct ProviderSettings: Codable, Hashable {
             guard VisionCredentials.isValidKey(trimmedKey) else { throw DeviceStoreError.invalidKey }
             key = trimmedKey
         } else {
-            let slot = DeviceSecrets.account("vision", settings.provider.displayName, endpoint.absoluteString)
+            let slot = ProviderSettings.keySlot(provider: settings.provider, endpoint: endpoint.absoluteString)
             guard let saved = try DeviceSecrets.read(slot), !saved.isEmpty else {
                 throw DeviceStoreError.missingKey
             }
@@ -325,8 +329,11 @@ struct ProviderSettings: Codable, Hashable {
     }
 }
 
-struct DraftStore: Sendable {
+final class DraftStore: @unchecked Sendable {
     private let file: URL
+    private let lock = NSLock()
+    private var lastVersion = 0
+    private var closed = false
 
     init(connection: ConnectionSettings, editing id: Int?) throws {
         let manager = FileManager.default
@@ -343,18 +350,31 @@ struct DraftStore: Sendable {
     }
 
     func load() throws -> FindDraft? {
-        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
-        let data = try Data(contentsOf: file, options: .mappedIfSafe)
-        return try JSONDecoder().decode(FindDraft.self, from: data)
+        try lock.withLock {
+            guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+            let data = try Data(contentsOf: file, options: .mappedIfSafe)
+            return try JSONDecoder().decode(FindDraft.self, from: data)
+        }
     }
 
-    func save(_ draft: FindDraft) throws {
+    func save(_ draft: FindDraft, version: Int) throws {
+        let shouldEncode = lock.withLock { !closed && version > lastVersion }
+        guard shouldEncode else { return }
         let data = try JSONEncoder().encode(draft)
-        try data.write(to: file, options: [.atomic, .completeFileProtection])
+        try lock.withLock {
+            guard !closed, version > lastVersion else { return }
+            try data.write(to: file, options: [.atomic, .completeFileProtection])
+            lastVersion = version
+        }
     }
 
-    func clear() throws {
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
-        try FileManager.default.removeItem(at: file)
+    func clear(through version: Int, closing: Bool) throws {
+        try lock.withLock {
+            if FileManager.default.fileExists(atPath: file.path) {
+                try FileManager.default.removeItem(at: file)
+            }
+            if version > lastVersion { lastVersion = version }
+            if closing { closed = true }
+        }
     }
 }

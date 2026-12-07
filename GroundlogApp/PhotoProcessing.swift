@@ -3,6 +3,7 @@ import CoreTransferable
 import Foundation
 import GroundlogCore
 import ImageIO
+import Vision
 
 /// A file transfer avoids loading an entire original photo into the app's memory.
 struct PreparedPhoto: Transferable {
@@ -33,5 +34,27 @@ enum PhotoLocation {
 enum PhotoThumbnail {
     static func decode(_ data: Data, maximum: Int) async throws -> CGImage {
         try PhotoCodec.thumbnail(data: data, maximum: maximum)
+    }
+}
+
+/// Extracts printed label text on device using Apple's Vision framework.
+enum PhotoText {
+    static func recognize(jpeg: Data) async -> String {
+        await Task.detached(priority: .userInitiated) {
+            guard !Task.isCancelled else { return "" }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.automaticallyDetectsLanguage = true
+            // Drug names and doses are frequently mangled by dictionary autocorrection.
+            request.usesLanguageCorrection = false
+            let handler = VNImageRequestHandler(data: jpeg, options: [:])
+            do {
+                try handler.perform([request])
+            } catch {
+                return ""
+            }
+            guard !Task.isCancelled else { return "" }
+            return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        }.value
     }
 }

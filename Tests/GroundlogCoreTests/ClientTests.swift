@@ -76,12 +76,15 @@ final class ClientTests: XCTestCase {
         _ = try await client.publish(draft)
         _ = try await client.publish(draft)
         draft.photo = nil
+        draft.removePhoto = true
+        _ = try await client.publish(draft)
+        draft.removePhoto = false
         _ = try await client.publish(draft, editing: 7)
         draft.removePhoto = true
         _ = try await client.publish(draft, editing: 7)
         let requests = await recorder.history
-        XCTAssertEqual(requests.map(\.httpMethod), ["POST", "POST", "PATCH", "PATCH"])
-        XCTAssertEqual(requests[2].url?.path, "/v1/finds/7")
+        XCTAssertEqual(requests.map(\.httpMethod), ["POST", "POST", "POST", "PATCH", "PATCH"])
+        XCTAssertEqual(requests[3].url?.path, "/v1/finds/7")
         XCTAssertEqual(
             requests[0].value(forHTTPHeaderField: "Authorization"),
             "Basic " + Data("alice:\(token)".utf8).base64EncodedString())
@@ -92,7 +95,8 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(bodies[0]["photo"], jpeg.base64EncodedString())
         XCTAssertEqual(bodies[0]["substance"], "Unknown")
         XCTAssertNil(bodies[2]["photo"])
-        XCTAssertEqual(bodies[3]["photo"], "")
+        XCTAssertNil(bodies[3]["photo"])
+        XCTAssertEqual(bodies[4]["photo"], "")
     }
 
     func testFindsDecodeDatesWithOrWithoutSubseconds() async throws {

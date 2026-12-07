@@ -138,6 +138,7 @@ private struct ServerSettingsView: View {
     }
 
     @State private var connection = ConnectionSettings()
+    @State private var loaded = false
     @State private var newToken = ""
     @State private var showCatalogue = false
     @State private var checking = false
@@ -258,6 +259,8 @@ private struct ServerSettingsView: View {
             }
         }
         .onAppear {
+            guard !loaded else { return }
+            loaded = true
             connection = state.connection
             showCatalogue = connection.source != "https://anodyne.wiki"
         }
@@ -345,25 +348,19 @@ private struct AIProfilesView: View {
 
     @EnvironmentObject private var state: AppState
     @State private var provider = ProviderSettings()
+    @State private var loaded = false
     @State private var newKey = ""
     @State private var showEndpoint = false
     @State private var availableModels: [String] = []
     @State private var loadingModels = false
     @State private var modelsTask: Task<Void, Never>?
     @State private var showingModelPicker = false
+    @State private var pendingNotice: String?
     @State private var checkingAI = false
     @State private var testTask: Task<Void, Never>?
     @State private var activeAlert: AIAlert?
-
-    private var hasKeyForDraftProvider: Bool {
-        _ = state.keyRevision
-        return state.hasSavedKey(for: provider)
-    }
-
-    private var hasKeyForSavedProvider: Bool {
-        _ = state.keyRevision
-        return state.hasSavedKey(for: state.provider)
-    }
+    @State private var hasKeyForDraftProvider = false
+    @State private var hasKeyForSavedProvider = false
 
     var body: some View {
         Form {
@@ -468,7 +465,7 @@ private struct AIProfilesView: View {
                 Text("Configure Profile")
             } footer: {
                 Text(
-                    "Photos are sent only when you tap Read Label. API keys are scoped to their endpoint in Keychain."
+                    "Photos are scanned with on-device OCR first and sent to your provider only if the text is unreadable. API keys are scoped to their endpoint in Keychain."
                 )
             }
 
@@ -508,20 +505,38 @@ private struct AIProfilesView: View {
             }
         }
         .onAppear {
-            provider = state.provider
-            showEndpoint = provider.endpoint != provider.provider.defaultBaseURL
+            if !loaded {
+                loaded = true
+                provider = state.provider
+                showEndpoint = provider.endpoint != provider.provider.defaultBaseURL
+            }
+            refreshKeyStatus()
         }
         .onDisappear {
             testTask?.cancel()
             testTask = nil
             modelsTask?.cancel()
             modelsTask = nil
+            loadingModels = false
         }
+        .onChange(of: provider.provider) { _, _ in refreshKeyStatus() }
         .onChange(of: provider.endpoint) { _, _ in
             newKey = ""
             resetFetchedModels()
+            refreshKeyStatus()
         }
-        .sheet(isPresented: $showingModelPicker) {
+        .onChange(of: state.provider) { _, _ in refreshKeyStatus() }
+        .onChange(of: state.keyRevision) { _, _ in refreshKeyStatus() }
+        .onChange(of: state.credentialsReady) { _, ready in if ready { refreshKeyStatus() } }
+        .sheet(
+            isPresented: $showingModelPicker,
+            onDismiss: {
+                if let notice = pendingNotice {
+                    pendingNotice = nil
+                    activeAlert = .notice(notice)
+                }
+            }
+        ) {
             ModelPickerSheet(
                 models: availableModels,
                 selected: $provider.model,
@@ -557,7 +572,9 @@ private struct AIProfilesView: View {
         } message: { alert in
             switch alert {
             case .testSample:
-                Text("Sends the built-in sample label to \(state.provider.endpoint).")
+                Text(
+                    "Reads the built-in sample label with on-device OCR first and sends it to \(state.provider.endpoint)."
+                )
             case .forgetKey:
                 Text("Removes the saved API key for \(state.provider.endpoint).")
             case .notice(let message):
@@ -586,6 +603,20 @@ private struct AIProfilesView: View {
         availableModels = []
     }
 
+    private func refreshKeyStatus() {
+        hasKeyForDraftProvider = state.hasSavedKey(for: provider)
+        hasKeyForSavedProvider = state.hasSavedKey(for: state.provider)
+    }
+
+    private func presentNotice(_ message: String) {
+        if showingModelPicker {
+            pendingNotice = message
+            showingModelPicker = false
+        } else {
+            activeAlert = .notice(message)
+        }
+    }
+
     private func fetchModels(openSheet: Bool = true) {
         guard !loadingModels else { return }
         let draft = provider
@@ -603,16 +634,14 @@ private struct AIProfilesView: View {
                 let fetched = try await state.fetchModels(for: draft, newKey: keyInput)
                 guard !Task.isCancelled else { return }
                 if fetched.isEmpty {
-                    showingModelPicker = false
-                    activeAlert = .notice("No models were returned by this provider.")
+                    presentNotice("No models were returned by this provider.")
                     return
                 }
                 availableModels = fetched
                 if openSheet { showingModelPicker = true }
             } catch {
                 if !Task.isCancelled {
-                    showingModelPicker = false
-                    activeAlert = .notice(error.localizedDescription)
+                    presentNotice(error.localizedDescription)
                 }
             }
         }
@@ -664,7 +693,10 @@ private struct AIProfilesView: View {
             defer { checkingAI = false }
             do {
                 let client = try state.visionClient()
-                let result = try await client.readLabel(jpeg: sampleLabel())
+                let sample = sampleLabel()
+                let ocrText = await PhotoText.recognize(jpeg: sample)
+                guard !Task.isCancelled else { return }
+                let result = try await client.readLabel(jpeg: sample, ocrText: ocrText)
                 guard !Task.isCancelled else { return }
                 let printedDose = result.dose?.value.trimmingCharacters(in: .whitespacesAndNewlines)
                 let printedBrand = result.brand?.value.trimmingCharacters(in: .whitespacesAndNewlines)
