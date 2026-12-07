@@ -23,7 +23,7 @@ enum DeviceStoreError: LocalizedError {
         case .invalidUsername: "Use the lowercase username from your finds server."
         case .invalidToken: "Enter the 43-character device token issued by your finds server."
         case .invalidKey: "Enter a valid provider API key."
-        case .invalidModel: "Enter a model name."
+        case .invalidModel: "Enter a valid model name for this provider."
         }
     }
 }
@@ -92,27 +92,33 @@ struct ConnectionSettings: Codable, Equatable {
         result.server = try Endpoint(server.trimmingCharacters(in: .whitespacesAndNewlines)).absoluteString
         result.source = try Endpoint(anodyneSource: source).absoluteString
         result.username = username.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !result.username.isEmpty,
-            result.username.range(of: "^[a-z0-9_]{3,30}$", options: .regularExpression) == nil
-        {
+        if !result.username.isEmpty, !DeviceCredentials.isValidUsername(result.username) {
             throw DeviceStoreError.invalidUsername
         }
         return result
     }
 }
 
-struct ProviderSettings: Codable, Equatable {
+struct ProviderSettings: Codable, Hashable {
     var provider = VisionProvider.gemini
     var endpoint = VisionProvider.gemini.defaultBaseURL
     var model = VisionProvider.gemini.defaultModel
 
-    var keySlot: String { DeviceSecrets.account("vision", provider.displayName, endpoint) }
+    static func keySlot(provider: VisionProvider, endpoint: String) -> String {
+        let trimmed = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let canonical = (try? Endpoint(trimmed).absoluteString) ?? trimmed
+        return DeviceSecrets.account("vision", provider.displayName, canonical)
+    }
+
+    var keySlot: String { Self.keySlot(provider: provider, endpoint: endpoint) }
 
     func normalized() throws -> Self {
         var result = self
         result.endpoint = try Endpoint(endpoint.trimmingCharacters(in: .whitespacesAndNewlines)).absoluteString
         result.model = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !result.model.isEmpty, result.model.utf8.count <= 150 else { throw DeviceStoreError.invalidModel }
+        guard VisionProfile.isValidModel(result.model, for: result.provider) else {
+            throw DeviceStoreError.invalidModel
+        }
         return result
     }
 }
@@ -122,7 +128,10 @@ struct ProviderSettings: Codable, Equatable {
     @Published private(set) var provider: ProviderSettings
     @Published private(set) var profiles: [ProviderSettings]
     @Published private(set) var revision = 0
+    @Published private(set) var photoRevisions: [Int: Int] = [:]
+    @Published private(set) var keyRevision = 0
     @Published private(set) var hasToken = false
+    @Published private(set) var initialized = false
     @Published private(set) var credentialsReady = false
     @Published private(set) var credentialProblem: String?
 
@@ -165,8 +174,10 @@ struct ProviderSettings: Codable, Equatable {
                 token = try await Task.detached(priority: .userInitiated) { try DeviceSecrets.read(slot) }.value
             }
             guard credentialGeneration == generation else { return }
+            let wasInitialized = initialized
+            let previousHasToken = hasToken
             installDevice(token, for: current)
-            refresh()
+            if wasInitialized && previousHasToken != hasToken { refresh() }
         } catch {
             guard credentialGeneration == generation else { return }
             credentialLoadInProgress = false
@@ -175,11 +186,11 @@ struct ProviderSettings: Codable, Equatable {
     }
 
     /// Discard unlocked secrets before protected data becomes inaccessible.
+    /// Keeps `hasToken` and `initialized` intact so locking the screen does not destroy active UI state.
     func lockCredentials() {
         credentialGeneration += 1
         credentialLoadInProgress = false
         device = nil
-        hasToken = false
         credentialProblem = nil
         credentialsReady = false
     }
@@ -194,6 +205,7 @@ struct ProviderSettings: Codable, Equatable {
         }
         hasToken = device != nil
         credentialProblem = nil
+        initialized = true
         credentialsReady = true
     }
 
@@ -208,7 +220,7 @@ struct ProviderSettings: Codable, Equatable {
         let token: String?
         if !newToken.isEmpty {
             guard !value.username.isEmpty else { throw DeviceStoreError.invalidUsername }
-            guard newToken.range(of: "^[A-Za-z0-9_-]{43}$", options: .regularExpression) != nil else {
+            guard DeviceCredentials.isValidToken(newToken) else {
                 throw DeviceStoreError.invalidToken
             }
             try DeviceSecrets.save(newToken, account: value.tokenSlot)
@@ -229,10 +241,11 @@ struct ProviderSettings: Codable, Equatable {
     func save(provider settings: ProviderSettings, newKey: String) throws {
         let value = try settings.normalized()
         if !newKey.isEmpty {
-            guard newKey.utf8.count <= 4096, newKey.utf8.allSatisfy({ (0x21...0x7e).contains($0) }) else {
+            guard VisionCredentials.isValidKey(newKey) else {
                 throw DeviceStoreError.invalidKey
             }
             try DeviceSecrets.save(newKey, account: value.keySlot)
+            keyRevision += 1
         }
         defaults.set(try JSONEncoder().encode(value), forKey: "provider")
         provider = value
@@ -240,6 +253,34 @@ struct ProviderSettings: Codable, Equatable {
         recent.insert(value, at: 0)
         profiles = Array(recent.prefix(24))
         defaults.set(try JSONEncoder().encode(profiles), forKey: "profiles")
+    }
+
+    func hasSavedKey(for settings: ProviderSettings) -> Bool {
+        guard let key = try? DeviceSecrets.read(settings.keySlot) else { return false }
+        return !key.isEmpty
+    }
+
+    func forgetProviderKey(for settings: ProviderSettings) throws {
+        try DeviceSecrets.remove(settings.keySlot)
+        keyRevision += 1
+    }
+
+    func removeProfile(_ target: ProviderSettings) throws {
+        let remaining = profiles.filter { $0 != target }
+        let nextProvider = target == provider ? (remaining.first ?? ProviderSettings()) : provider
+        let slotStillUsed =
+            remaining.contains { $0.keySlot == target.keySlot }
+            || (target != provider && provider.keySlot == target.keySlot)
+        if !slotStillUsed {
+            try DeviceSecrets.remove(target.keySlot)
+            keyRevision += 1
+        }
+        profiles = remaining
+        defaults.set(try JSONEncoder().encode(profiles), forKey: "profiles")
+        if target == provider {
+            provider = nextProvider
+            defaults.set(try JSONEncoder().encode(nextProvider), forKey: "provider")
+        }
     }
 
     func client(requireAccount: Bool = false) throws -> FindsClient {
@@ -260,11 +301,39 @@ struct ProviderSettings: Codable, Equatable {
         return VisionClient(profile: profile, credentials: VisionCredentials(endpoint: endpoint, key: key))
     }
 
+    func fetchModels(for settings: ProviderSettings, newKey: String) async throws -> [String] {
+        let endpoint = try Endpoint(settings.endpoint.trimmingCharacters(in: .whitespacesAndNewlines))
+        let trimmedKey = newKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key: String
+        if !trimmedKey.isEmpty {
+            guard VisionCredentials.isValidKey(trimmedKey) else { throw DeviceStoreError.invalidKey }
+            key = trimmedKey
+        } else {
+            let slot = ProviderSettings.keySlot(provider: settings.provider, endpoint: endpoint.absoluteString)
+            guard let saved = try DeviceSecrets.read(slot), !saved.isEmpty else {
+                throw DeviceStoreError.missingKey
+            }
+            key = saved
+        }
+        return try await VisionClient.listModels(
+            provider: settings.provider, baseURL: endpoint,
+            credentials: VisionCredentials(endpoint: endpoint, key: key))
+    }
+
     func refresh() { revision += 1 }
+
+    func refreshPhoto(id: Int) -> Int {
+        let previous = photoRevisions[id, default: 0]
+        photoRevisions[id] = previous + 1
+        return previous
+    }
 }
 
-struct DraftStore {
+final class DraftStore: @unchecked Sendable {
     private let file: URL
+    private let lock = NSLock()
+    private var lastVersion = 0
+    private var closed = false
 
     init(connection: ConnectionSettings, editing id: Int?) throws {
         let manager = FileManager.default
@@ -281,18 +350,31 @@ struct DraftStore {
     }
 
     func load() throws -> FindDraft? {
-        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
-        let data = try Data(contentsOf: file, options: .mappedIfSafe)
-        return try JSONDecoder().decode(FindDraft.self, from: data)
+        try lock.withLock {
+            guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+            let data = try Data(contentsOf: file, options: .mappedIfSafe)
+            return try JSONDecoder().decode(FindDraft.self, from: data)
+        }
     }
 
-    func save(_ draft: FindDraft) throws {
+    func save(_ draft: FindDraft, version: Int) throws {
+        let shouldEncode = lock.withLock { !closed && version > lastVersion }
+        guard shouldEncode else { return }
         let data = try JSONEncoder().encode(draft)
-        try data.write(to: file, options: [.atomic, .completeFileProtection])
+        try lock.withLock {
+            guard !closed, version > lastVersion else { return }
+            try data.write(to: file, options: [.atomic, .completeFileProtection])
+            lastVersion = version
+        }
     }
 
-    func clear() throws {
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
-        try FileManager.default.removeItem(at: file)
+    func clear(through version: Int, closing: Bool) throws {
+        try lock.withLock {
+            if FileManager.default.fileExists(atPath: file.path) {
+                try FileManager.default.removeItem(at: file)
+            }
+            if version > lastVersion { lastVersion = version }
+            if closing { closed = true }
+        }
     }
 }

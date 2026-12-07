@@ -115,7 +115,8 @@ extension VisionTests {
         let stub = ProviderStub { request in
             let payload = try XCTUnwrap(
                 try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
-            XCTAssertEqual(payload["max_tokens"] as? Int, 700)
+            XCTAssertEqual(payload["max_tokens"] as? Int, 2048)
+            XCTAssertEqual(request.timeoutInterval, 120)
             let label = #"{"dose":{"value":"20\t mg","evidence":"Example 20\nmg / tablet"}}"#
             let content = [
                 ["type": "reasoning", "text": "disregard {}"], ["type": "image", "text": "{}"],
@@ -178,4 +179,212 @@ extension VisionTests {
             XCTFail("Ambiguous reply accepted")
         } catch let error as GroundlogError { XCTAssertEqual(error, .invalidResponse) }
     }
+
+    func testGeminiModelPathGuardAndInvalidJPEG() async throws {
+        let base = try Endpoint(VisionProvider.gemini.defaultBaseURL)
+        let stub = ProviderStub { _ in
+            XCTFail("Unexpected network request")
+            throw GroundlogError.invalidResponse
+        }
+        for badModel in ["../other", "models/gemini-2.5-flash", ".", "..", "gemini flash"] {
+            XCTAssertFalse(VisionProfile.isValidModel(badModel, for: .gemini), badModel)
+            let client = VisionClient(
+                profile: VisionProfile(provider: .gemini, baseURL: base, model: badModel),
+                credentials: .init(endpoint: base, key: "fixture"), transport: stub)
+            do {
+                _ = try await client.readLabel(jpeg: jpeg)
+                XCTFail("Accepted bad Gemini model: \(badModel)")
+            } catch let error as GroundlogError { XCTAssertEqual(error, .unsupportedModel) }
+        }
+        XCTAssertTrue(VisionProfile.isValidModel("models/custom", for: .compatible))
+        let validClient = VisionClient(
+            profile: VisionProfile(provider: .gemini, baseURL: base, model: "gemini-flash-latest"),
+            credentials: .init(endpoint: base, key: "fixture"), transport: stub)
+        do {
+            _ = try await validClient.readLabel(jpeg: Data("plain text".utf8))
+            XCTFail("Accepted invalid JPEG")
+        } catch let error as GroundlogError { XCTAssertEqual(error, .invalidPhoto) }
+    }
+
+    func testListModelsSupportsAllThreeProvidersAndRejectsMismatchedEndpoint() async throws {
+        for provider in VisionProvider.allCases {
+            let base = try Endpoint(provider.defaultBaseURL)
+            let stub = ProviderStub { request in
+                XCTAssertEqual(request.httpMethod, "GET")
+                let body: [String: Any]
+                switch provider {
+                case .gemini:
+                    XCTAssertEqual(request.url?.path, "/v1beta/models")
+                    XCTAssertEqual(request.url?.query, "pageSize=100")
+                    XCTAssertEqual(request.value(forHTTPHeaderField: "x-goog-api-key"), "fixture-key")
+                    body = [
+                        "models": [
+                            [
+                                "name": "models/gemini-2.5-pro",
+                                "supportedGenerationMethods": ["generateContent", "countTokens"],
+                            ],
+                            [
+                                "name": "models/text-embedding-004",
+                                "supportedGenerationMethods": ["embedContent"],
+                            ],
+                            [
+                                "name": "models/gemini-2.5-flash",
+                                "supportedGenerationMethods": ["generateContent"],
+                            ],
+                            [
+                                "name": "models/../bad",
+                                "supportedGenerationMethods": ["generateContent"],
+                            ],
+                        ]
+                    ]
+                case .anthropic:
+                    XCTAssertEqual(request.url?.path, "/v1/models")
+                    XCTAssertEqual(request.value(forHTTPHeaderField: "x-api-key"), "fixture-key")
+                    XCTAssertEqual(request.value(forHTTPHeaderField: "anthropic-version"), "2023-06-01")
+                    body = ["data": [["id": "claude-sonnet-4-6"], ["id": "claude-haiku-4-5"]]]
+                case .compatible:
+                    XCTAssertEqual(request.url?.path, "/v1/models")
+                    XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-key")
+                    body = ["data": [["id": "gpt-4o"], ["id": "gpt-4o-mini"], ["id": "gpt-4o"]]]
+                }
+                return HTTPResult(status: 200, body: try JSONSerialization.data(withJSONObject: body))
+            }
+            let models = try await VisionClient.listModels(
+                provider: provider, baseURL: base,
+                credentials: .init(endpoint: base, key: "fixture-key"), transport: stub)
+            switch provider {
+            case .gemini: XCTAssertEqual(models, ["gemini-2.5-flash", "gemini-2.5-pro"])
+            case .anthropic: XCTAssertEqual(models, ["claude-haiku-4-5", "claude-sonnet-4-6"])
+            case .compatible: XCTAssertEqual(models, ["gpt-4o", "gpt-4o-mini"])
+            }
+        }
+
+        let base = try Endpoint("https://new.example/v1")
+        let other = try Endpoint("https://old.example/v1")
+        let noCall = ProviderStub { _ in
+            XCTFail("Unexpected request")
+            throw GroundlogError.invalidResponse
+        }
+        do {
+            _ = try await VisionClient.listModels(
+                provider: .compatible, baseURL: base,
+                credentials: .init(endpoint: other, key: "fixture-key"), transport: noCall)
+            XCTFail("Mismatched endpoint accepted")
+        } catch let error as GroundlogError { XCTAssertEqual(error, .mismatchedEndpoint) }
+    }
+
+    func testThinkTagsAndNullableOrEmptyFieldsAreParsedTolerantly() async throws {
+        let base = try Endpoint("https://vision.example/v1")
+        let profile = VisionProfile(provider: .compatible, baseURL: base, model: "fixture")
+        let reply = """
+            <think>The prompt wants {"substance": null} format. Checking text...</think>
+            ```json
+            {"substance":{"value":null,"evidence":null},"dose":{"value":"400 mg","evidence":"Ibuprofen 400 mg"},"brand":""}
+            ```
+            """
+        let stub = ProviderStub { _ in
+            let data = try JSONSerialization.data(withJSONObject: ["choices": [["message": ["content": reply]]]])
+            return HTTPResult(status: 200, body: data)
+        }
+        let client = VisionClient(
+            profile: profile, credentials: .init(endpoint: base, key: "fixture"), transport: stub)
+        let result = try await client.readLabel(jpeg: jpeg)
+        XCTAssertNil(result.substance)
+        XCTAssertEqual(result.dose?.value, "400 mg")
+        XCTAssertNil(result.brand)
+    }
+
+    func testOCRFirstSkipsImageUploadAndAllowsInferredValuesGroundedInOCR() async throws {
+        let ocr = "Ibupr0fen 400 mg\nratiophrm"
+        let reply = """
+            {"substance":{"value":"Ibuprofen","evidence":"Ibupr0fen 400 mg"},"dose":{"value":"400 mg","evidence":"Ibupr0fen 400 mg"},"brand":{"value":"ratiopharm","evidence":"ratiophrm"},"needImage":false}
+            """
+        for provider in VisionProvider.allCases {
+            let endpoint = try Endpoint(provider.defaultBaseURL)
+            let profile = VisionProfile(provider: provider, baseURL: endpoint, model: "fixture")
+            let counter = RequestCounter()
+            let stub = ProviderStub { request in
+                let count = counter.increment()
+                XCTAssertEqual(count, 1)
+                let rawBody = String(decoding: try XCTUnwrap(request.httpBody), as: UTF8.self)
+                XCTAssertTrue(rawBody.contains("Ibupr0fen 400 mg"))
+                XCTAssertFalse(rawBody.contains("inlineData"))
+                XCTAssertFalse(rawBody.contains("image_url"))
+                XCTAssertFalse(rawBody.contains("base64"))
+                let response: [String: Any]
+                switch provider {
+                case .gemini:
+                    response = ["candidates": [["content": ["parts": [["text": reply]]]]]]
+                case .anthropic:
+                    response = ["content": [["type": "text", "text": reply]]]
+                case .compatible:
+                    response = ["choices": [["message": ["content": reply]]]]
+                }
+                return HTTPResult(status: 200, body: try JSONSerialization.data(withJSONObject: response))
+            }
+            let client = VisionClient(
+                profile: profile, credentials: .init(endpoint: endpoint, key: "fixture-key"), transport: stub)
+            let result = try await client.readLabel(jpeg: jpeg, ocrText: ocr)
+            XCTAssertEqual(result.substance?.value, "Ibuprofen")
+            XCTAssertEqual(result.dose?.value, "400 mg")
+            XCTAssertEqual(result.brand?.value, "ratiopharm")
+            XCTAssertEqual(counter.value, 1)
+        }
+    }
+
+    func testGarbageOCRFallsBackToFullImageWhenNeedImageOrUngrounded() async throws {
+        let endpoint = try Endpoint("https://vision.example/v1")
+        let profile = VisionProfile(provider: .compatible, baseURL: endpoint, model: "fixture")
+        let ocrReplies = [
+            #"{"substance":null,"dose":null,"brand":null,"needImage":true}"#,
+            #"{"substance":{"value":"Aspirin","evidence":"invented quote not in ocr"},"needImage":false}"#,
+        ]
+        for ocrReply in ocrReplies {
+            let counter = RequestCounter()
+            let stub = ProviderStub { request in
+                let step = counter.increment()
+                let json = try XCTUnwrap(
+                    JSONSerialization.jsonObject(with: try XCTUnwrap(request.httpBody)) as? [String: Any])
+                let messages = try XCTUnwrap(json["messages"] as? [[String: Any]])
+                let content = messages.first?["content"]
+                if step == 1 {
+                    XCTAssertTrue((content as? String)?.contains("||| ### %%%") == true)
+                    let data = try JSONSerialization.data(withJSONObject: [
+                        "choices": [["message": ["content": ocrReply]]]
+                    ])
+                    return HTTPResult(status: 200, body: data)
+                } else {
+                    let parts = try XCTUnwrap(content as? [[String: Any]])
+                    XCTAssertEqual(
+                        (parts.last?["image_url"] as? [String: String])?["url"], "data:image/jpeg;base64,/9j/4P/Z")
+                    let imageReply =
+                        #"{"brand":{"value":"ACME","evidence":"Brand: ACME"},"dose":{"value":"20 mg","evidence":"Strength: 20 mg"}}"#
+                    let data = try JSONSerialization.data(withJSONObject: [
+                        "choices": [["message": ["content": imageReply]]]
+                    ])
+                    return HTTPResult(status: 200, body: data)
+                }
+            }
+            let client = VisionClient(
+                profile: profile, credentials: .init(endpoint: endpoint, key: "fixture-key"), transport: stub)
+            let result = try await client.readLabel(jpeg: jpeg, ocrText: "||| ### %%%")
+            XCTAssertEqual(counter.value, 2)
+            XCTAssertEqual(result.brand?.value, "ACME")
+            XCTAssertEqual(result.dose?.value, "20 mg")
+        }
+    }
+}
+
+private final class RequestCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    func increment() -> Int {
+        lock.withLock {
+            count += 1
+            return count
+        }
+    }
+
+    var value: Int { lock.withLock { count } }
 }

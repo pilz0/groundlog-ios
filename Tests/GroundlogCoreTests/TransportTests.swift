@@ -9,6 +9,7 @@ import XCTest
 
 private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
     static let started = Notification.Name("groundlog.transport.fixture.started")
+    static let redirected = Notification.Name("groundlog.transport.fixture.redirected")
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "groundlog.test" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
@@ -17,6 +18,19 @@ private final class FixtureProtocol: URLProtocol, @unchecked Sendable {
         if url.path.hasPrefix("/wait") {
             NotificationCenter.default.post(name: Self.started, object: nil, userInfo: ["url": url])
             return
+        }
+        if url.path == "/redirect" {
+            let target = URL(string: "https://groundlog.test/redirect-target")!
+            let response = HTTPURLResponse(
+                url: url, statusCode: 302, httpVersion: "HTTP/1.1",
+                headerFields: ["Location": target.absoluteString])!
+            client.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: response)
+            client.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client.urlProtocolDidFinishLoading(self)
+            return
+        }
+        if url.path == "/redirect-target" {
+            NotificationCenter.default.post(name: Self.redirected, object: nil)
         }
         var headers = ["Content-Type": "application/octet-stream"]
         if url.path == "/declared" { headers["Content-Length"] = "5000" }
@@ -86,5 +100,18 @@ final class TransportTests: XCTestCase {
         } catch is CancellationError {}
         let result = try await client.send(request("ok"), limit: 4)
         XCTAssertEqual(result.body, Data("okok".utf8))
+    }
+
+    func testRedirectsAreBlockedWithoutFollowingTarget() async throws {
+        let client = transport()
+        let followed = expectation(description: "redirect target requested")
+        followed.isInverted = true
+        let observer = NotificationCenter.default.addObserver(
+            forName: FixtureProtocol.redirected, object: nil, queue: nil
+        ) { _ in followed.fulfill() }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let result = try await client.send(request("redirect"), limit: 64)
+        XCTAssertEqual(result.status, 302)
+        await fulfillment(of: [followed], timeout: 0.2)
     }
 }

@@ -1,5 +1,4 @@
 import GroundlogCore
-import ImageIO
 import SwiftUI
 
 private struct FeedScope: Hashable {
@@ -23,8 +22,8 @@ struct FeedView: View {
     @State private var hasMore = false
     @State private var loading = false
     @State private var error: String?
+    @State private var failedReset = false
     @State private var generation = UUID()
-
     @State private var displayedScope: FeedScope?
 
     private var query: FeedQuery {
@@ -39,49 +38,44 @@ struct FeedView: View {
         Group {
             if state.connection.server.isEmpty || (mine && !state.hasToken) {
                 ContentUnavailableView {
-                    Label(mine ? "Connect your account" : "Choose a finds server", systemImage: "network")
+                    Label(mine ? "Sign In to View Your Finds" : "Connect to a Journal", systemImage: "network")
                 } description: {
                     Text(
                         state.connection.server.isEmpty
-                            ? "Set the server address in Settings to open its community journal."
-                            : "Save your username and device token in Settings to view your finds.")
+                            ? "Add a Groundlog server address in Settings to browse its community journal."
+                            : "Add your username and device token in Settings to view and log your finds.")
                 } actions: {
                     Button("Open Settings", action: connect).buttonStyle(.borderedProminent)
                 }
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        if !mine {
-                            Picker("Entries", selection: $photos) {
-                                Text("Photographs").tag(true)
-                                Text("All entries").tag(false)
-                            }
-                            .pickerStyle(.segmented)
-                        }
                         if entries.isEmpty || displayedScope != query.scope {
-                            if loading {
-                                ProgressView("Loading finds…").frame(maxWidth: .infinity)
+                            if loading || displayedScope != query.scope {
+                                ProgressView("Loading finds…")
+                                    .frame(maxWidth: .infinity, minHeight: 240)
                             } else if let error {
                                 ContentUnavailableView {
-                                    Label("Couldn’t load finds", systemImage: "wifi.exclamationmark")
+                                    Label("Couldn’t Load Finds", systemImage: "wifi.exclamationmark")
                                 } description: {
                                     Text(error)
                                 } actions: {
-                                    Button("Retry") { Task { await load(reset: true) } }
+                                    Button("Try Again") { Task { await load(reset: true) } }
+                                        .buttonStyle(.borderedProminent)
                                 }
                             } else {
                                 ContentUnavailableView(
-                                    "No finds yet",
+                                    "No Finds Yet",
                                     systemImage: mine ? "tray" : "photo.on.rectangle",
                                     description: Text(
                                         mine
-                                            ? "Your recorded finds will appear here."
-                                            : "New entries will appear here.")
+                                            ? "Entries you log will appear here."
+                                            : "New observations will appear here.")
                                 )
                             }
                         } else {
                             LazyVGrid(
-                                columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], alignment: .leading,
+                                columns: [GridItem(.adaptive(minimum: 155), spacing: 12)], alignment: .leading,
                                 spacing: 18
                             ) {
                                 ForEach(entries, id: \.id) { find in
@@ -91,10 +85,17 @@ struct FeedView: View {
                                     .buttonStyle(.plain)
                                 }
                             }
-                            if let error { Text(error).font(.footnote).foregroundStyle(.secondary) }
-                            if hasMore {
-                                Button(loading ? "Loading…" : "Load more") { Task { await load(reset: false) } }
-                                    .disabled(loading).frame(maxWidth: .infinity)
+                            if let error {
+                                HStack {
+                                    Text(error).font(.footnote).foregroundStyle(.secondary)
+                                    Spacer()
+                                    Button("Retry") { Task { await load(reset: failedReset) } }.font(.footnote)
+                                }
+                            } else if hasMore {
+                                ProgressView()
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .onAppear { Task { await load(reset: false) } }
                             }
                         }
                     }
@@ -102,6 +103,25 @@ struct FeedView: View {
                 }
                 .refreshable { await load(reset: true) }
                 .task(id: query) { await load(reset: true) }
+            }
+        }
+        .toolbar {
+            if !mine && !state.connection.server.isEmpty {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Picker("Entries", selection: $photos) {
+                            Label("Photos Only", systemImage: "photo").tag(true)
+                            Label("All Entries", systemImage: "square.grid.2x2").tag(false)
+                        }
+                    } label: {
+                        Label(
+                            photos ? "Photos" : "All",
+                            systemImage: photos
+                                ? "line.3.horizontal.decrease.circle.fill"
+                                : "line.3.horizontal.decrease.circle")
+                    }
+                    .accessibilityLabel("Filter entries")
+                }
             }
         }
         .navigationDestination(for: Find.self) { find in
@@ -137,6 +157,7 @@ struct FeedView: View {
             hasMore = rows.count == 25
         } catch {
             if !Task.isCancelled && generation == ticket && query.scope == scope {
+                self.failedReset = reset
                 self.error = error.localizedDescription
             }
         }
@@ -145,18 +166,39 @@ struct FeedView: View {
 
 private struct FindTile: View {
     let find: Find
+
+    private var subtitle: String {
+        find.dose.isEmpty ? "@\(find.username)" : "\(find.dose) · @\(find.username)"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if find.hasPhoto {
-                Color.secondary.opacity(0.1)
-                    .aspectRatio(4 / 3, contentMode: .fit)
-                    .overlay { ServerPhoto(id: find.id, large: false) }
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 6) {
+            Color(.secondarySystemFill)
+                .aspectRatio(4 / 3, contentMode: .fit)
+                .overlay {
+                    if find.hasPhoto {
+                        ServerPhoto(id: find.id, large: false)
+                    } else {
+                        Image(systemName: "pills")
+                            .font(.title2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(find.substance)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text(find.createdAt, style: .date)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
             }
-            Text(find.substance).font(.headline)
-            Text("@\(find.username)").font(.subheadline).foregroundStyle(.secondary)
-            Text(find.createdAt, style: .date).font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -164,12 +206,18 @@ private struct FindTile: View {
     }
 }
 
-@MainActor private enum PhotoCache {
+@MainActor enum PhotoCache {
     static let store: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.totalCostLimit = 22 * 1024 * 1024
         return cache
     }()
+
+    static func evict(tokenSlot: String, id: Int, revision: Int) {
+        for large in [false, true] {
+            store.removeObject(forKey: "\(tokenSlot)-\(id)-\(large)-\(revision)" as NSString)
+        }
+    }
 }
 
 struct ServerPhoto: View {
@@ -180,7 +228,7 @@ struct ServerPhoto: View {
     @State private var failed = false
 
     private var key: String {
-        "\(state.connection.tokenSlot)-\(id)-\(large)-\(state.revision)"
+        "\(state.connection.tokenSlot)-\(id)-\(large)-\(state.photoRevisions[id, default: 0])"
     }
 
     var body: some View {
@@ -219,11 +267,21 @@ struct ServerPhoto: View {
 struct FindDetail: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.dismiss) private var dismiss
+    private enum DetailAlert {
+        case delete, block
+        case notice(String)
+        var title: String {
+            switch self {
+            case .delete: return "Delete Find?"
+            case .block: return "Block Author?"
+            case .notice: return "Groundlog"
+            }
+        }
+    }
+
     @State private var find: Find
-    @State private var notice: Notice?
+    @State private var activeAlert: DetailAlert?
     @State private var editing = false
-    @State private var deleting = false
-    @State private var blocking = false
     @State private var busy = false
     @State private var dismissed = false
     @State private var actionTask: Task<Void, Never>?
@@ -234,40 +292,107 @@ struct FindDetail: View {
         originID = initial.id
     }
 
+    private var isOwner: Bool { state.connection.username == find.username }
+
     var body: some View {
-        List {
-            if find.hasPhoto {
-                ServerPhoto(id: find.id, large: true)
-                    .frame(maxWidth: .infinity, minHeight: 140)
-                    .accessibilityLabel("Find photograph")
-            }
-            Section("Find") {
-                LabeledContent("Reported substance", value: find.substance)
-                if !find.dose.isEmpty { LabeledContent("Dose on label", value: find.dose) }
-                if !find.brand.isEmpty { LabeledContent("Brand", value: find.brand) }
-                if !find.location.isEmpty { LabeledContent("Location", value: find.location) }
-                LabeledContent("Logged by", value: "@\(find.username)")
-                LabeledContent("Logged on") { Text(find.createdAt, style: .date) }
-            }
-            if state.hasToken {
-                Section {
-                    if state.connection.username == find.username {
-                        Button("Edit find") { editing = true }
-                        Button("Delete find", role: .destructive) { deleting = true }
-                    } else {
-                        Button("Report this find") {
-                            perform {
-                                try await state.client(requireAccount: true).report(id: find.id)
-                                notice = Notice(message: "Your report was sent.")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if find.hasPhoto {
+                    ServerPhoto(id: find.id, large: true)
+                        .frame(maxWidth: .infinity, minHeight: 200)
+                        .background(Color(.secondarySystemBackground))
+                        .accessibilityLabel("Find photograph")
+                }
+
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(find.substance)
+                                .font(.title2.bold())
+                            if !find.dose.isEmpty {
+                                Text(find.dose)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.secondary)
                             }
                         }
-                        Button("Block this author", role: .destructive) { blocking = true }
+                        HStack(spacing: 6) {
+                            Text("@\(find.username)")
+                            Text("·")
+                            Text(find.createdAt, style: .date)
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                     }
+
+                    VStack(spacing: 0) {
+                        detailRow("Reported Substance", value: find.substance)
+                        if !find.dose.isEmpty {
+                            Divider().padding(.leading, 16)
+                            detailRow("Dose on Label", value: find.dose)
+                        }
+                        if !find.brand.isEmpty {
+                            Divider().padding(.leading, 16)
+                            detailRow("Brand", value: find.brand)
+                        }
+                        if !find.location.isEmpty {
+                            Divider().padding(.leading, 16)
+                            detailRow("Location", value: find.location)
+                        }
+                        Divider().padding(.leading, 16)
+                        detailRow("Logged By", value: "@\(find.username)")
+                        Divider().padding(.leading, 16)
+                        HStack {
+                            Text("Logged On").foregroundStyle(.secondary)
+                            Spacer()
+                            Text(find.createdAt, style: .date)
+                        }
+                        .font(.subheadline)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                    }
+                    .background(
+                        Color(.secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
-                .disabled(busy)
+                .padding(.horizontal)
+                .padding(.bottom, 24)
             }
         }
-        .navigationTitle("Find details").navigationBarTitleDisplayMode(.inline)
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("Find")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if state.hasToken {
+                if isOwner {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Edit") { editing = true }.disabled(busy)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        if isOwner {
+                            Button("Delete Find", systemImage: "trash", role: .destructive) {
+                                activeAlert = .delete
+                            }
+                        } else {
+                            Button("Report Find", systemImage: "flag") {
+                                perform {
+                                    try await state.client(requireAccount: true).report(id: find.id)
+                                    activeAlert = .notice("Your report was sent.")
+                                }
+                            }
+                            Button("Block @\(find.username)", systemImage: "hand.raised", role: .destructive) {
+                                activeAlert = .block
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .disabled(busy)
+                    .accessibilityLabel("More actions")
+                }
+            }
+        }
         .task(id: state.revision) {
             guard !dismissed else { return }
             do {
@@ -279,7 +404,7 @@ struct FindDetail: View {
                 if let failure = error as? GroundlogError, failure == .http(404) {
                     leaveUnavailableFind()
                 } else {
-                    notice = Notice(message: error.localizedDescription)
+                    activeAlert = .notice(error.localizedDescription)
                 }
             }
         }
@@ -290,25 +415,52 @@ struct FindDetail: View {
         .sheet(isPresented: $editing) {
             NavigationStack { EditorView(existing: find) }.environmentObject(state)
         }
-        .confirmationDialog(
-            "Delete this find and its photograph?", isPresented: $deleting, titleVisibility: .visible
-        ) {
-            Button("Delete find", role: .destructive) {
-                perform {
-                    try await state.client(requireAccount: true).delete(id: find.id)
-                    leaveUnavailableFind()
+        .alert(
+            activeAlert?.title ?? "",
+            isPresented: Binding(get: { activeAlert != nil }, set: { if !$0 { activeAlert = nil } }),
+            presenting: activeAlert
+        ) { alert in
+            switch alert {
+            case .delete:
+                Button("Delete Find", role: .destructive) {
+                    perform {
+                        try await state.client(requireAccount: true).delete(id: find.id)
+                        leaveUnavailableFind()
+                    }
                 }
+                Button("Cancel", role: .cancel) {}
+            case .block:
+                Button("Block Author", role: .destructive) {
+                    perform {
+                        try await state.client(requireAccount: true).block(username: find.username)
+                        leaveUnavailableFind()
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            case .notice:
+                Button("OK", role: .cancel) {}
+            }
+        } message: { alert in
+            switch alert {
+            case .delete:
+                Text("This deletes the find and its photograph from the server.")
+            case .block:
+                Text("Posts by @\(find.username) will be hidden.")
+            case .notice(let message):
+                Text(message)
             }
         }
-        .confirmationDialog("Hide posts by @\(find.username)?", isPresented: $blocking, titleVisibility: .visible) {
-            Button("Block author", role: .destructive) {
-                perform {
-                    try await state.client(requireAccount: true).block(username: find.username)
-                    leaveUnavailableFind()
-                }
-            }
+    }
+
+    private func detailRow(_ label: String, value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(label).foregroundStyle(.secondary)
+            Spacer()
+            Text(value).multilineTextAlignment(.trailing)
         }
-        .notice($notice)
+        .font(.subheadline)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
     private func leaveUnavailableFind() {
@@ -325,7 +477,7 @@ struct FindDetail: View {
             defer { busy = false }
             do { try await action() } catch {
                 guard !Task.isCancelled, !dismissed else { return }
-                notice = Notice(message: error.localizedDescription)
+                activeAlert = .notice(error.localizedDescription)
             }
         }
     }
