@@ -1,4 +1,6 @@
+import CoreLocation
 import GroundlogCore
+import MapKit
 import PhotosUI
 import SwiftUI
 
@@ -40,6 +42,8 @@ import SwiftUI
             value.dose = existing.dose
             value.location = existing.location
             value.source = existing.source
+            value.latitude = existing.latitude
+            value.longitude = existing.longitude
         }
         return value
     }
@@ -128,6 +132,8 @@ struct EditorView: View {
     @State private var review: LabelReading?
     @State private var zoomingPhoto = false
     @State private var activeAlert: EditorAlert?
+    @State private var locating = false
+    @State private var camera: MapCameraPosition = .automatic
 
     private var hasDisplayedPhoto: Bool {
         model.draft.photo != nil || (existing?.hasPhoto == true && !model.draft.removePhoto)
@@ -243,6 +249,55 @@ struct EditorView: View {
                 }
             } header: {
                 Text("Approximate Location")
+            } footer: {
+                Text(
+                    pin == nil
+                        ? "Tap the map to place the find. Without a pin, the server places it from the text."
+                        : String(format: "Pinned at %.5f, %.5f", pin!.latitude, pin!.longitude))
+            }
+
+            Section {
+                if let photoCoordinate {
+                    Button {
+                        setPin(
+                            CLLocationCoordinate2D(
+                                latitude: photoCoordinate.latitude, longitude: photoCoordinate.longitude))
+                    } label: {
+                        Label("Pin Photo Location", systemImage: "mappin.and.ellipse")
+                    }
+                }
+                Button {
+                    findPlace()
+                } label: {
+                    Label("Find Place on Map", systemImage: "magnifyingglass")
+                }
+                .disabled(locating || model.draft.location.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button {
+                    useCurrentLocation()
+                } label: {
+                    Label("Use Current Location", systemImage: "location.fill")
+                }
+                .disabled(locating)
+                if locating { ProgressView("Locating…") }
+                MapReader { proxy in
+                    Map(position: $camera) {
+                        if let pin { Marker("Find", coordinate: pin) }
+                    }
+                    .onTapGesture { point in
+                        if let tapped = proxy.convert(point, from: .local) { setPin(tapped, move: false) }
+                    }
+                }
+                .frame(height: 220)
+                .listRowInsets(EdgeInsets())
+                .accessibilityLabel("Map. Tap to place the find.")
+                if pin != nil {
+                    Button("Clear Pin", role: .destructive) {
+                        model.draft.latitude = nil
+                        model.draft.longitude = nil
+                    }
+                }
+            } header: {
+                Text("Map Pin")
             }
 
             Section {
@@ -517,6 +572,47 @@ struct EditorView: View {
         }
     }
 
+    private var pin: CLLocationCoordinate2D? {
+        guard let latitude = model.draft.latitude, let longitude = model.draft.longitude else { return nil }
+        return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    private func setPin(_ coordinate: CLLocationCoordinate2D, move: Bool = true) {
+        model.draft.latitude = coordinate.latitude
+        model.draft.longitude = coordinate.longitude
+        if move {
+            camera = .region(
+                MKCoordinateRegion(center: coordinate, latitudinalMeters: 800, longitudinalMeters: 800))
+        }
+    }
+
+    private func findPlace() {
+        let query = model.draft.location
+        locating = true
+        Task { @MainActor in
+            defer { locating = false }
+            do {
+                let places = try await CLGeocoder().geocodeAddressString(query)
+                guard let coordinate = places.first?.location?.coordinate else {
+                    throw CLError(.geocodeFoundNoResult)
+                }
+                setPin(coordinate)
+            } catch {
+                activeAlert = .notice("No place found for “\(query)”.")
+            }
+        }
+    }
+
+    private func useCurrentLocation() {
+        locating = true
+        Task { @MainActor in
+            defer { locating = false }
+            do { setPin(try await OneShotLocation().fetch()) } catch {
+                activeAlert = .notice(error.localizedDescription)
+            }
+        }
+    }
+
     private func readLabel() {
         guard !reading, let jpeg = model.draft.photo else { return }
         let version = photoVersion
@@ -675,6 +771,59 @@ private struct ZoomableImageView: UIViewRepresentable {
                 scroll.zoom(to: rect, animated: true)
             }
         }
+    }
+}
+
+/// Requests when-in-use permission if needed and returns a single position fix.
+@MainActor private final class OneShotLocation: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private var continuation: CheckedContinuation<CLLocationCoordinate2D, Error>?
+    private var keepAlive: OneShotLocation?
+
+    func fetch() async throws -> CLLocationCoordinate2D {
+        try await withCheckedThrowingContinuation { continuation in
+            self.continuation = continuation
+            keepAlive = self
+            manager.delegate = self
+            manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+            if manager.authorizationStatus == .notDetermined {
+                manager.requestWhenInUseAuthorization()
+            } else {
+                locationManagerDidChangeAuthorization(manager)
+            }
+        }
+    }
+
+    private func finish(_ result: Result<CLLocationCoordinate2D, Error>) {
+        continuation?.resume(with: result)
+        continuation = nil
+        keepAlive = nil
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        MainActor.assumeIsolated {
+            switch manager.authorizationStatus {
+            case .authorizedWhenInUse, .authorizedAlways: manager.requestLocation()
+            case .denied, .restricted: finish(.failure(LocationDenied()))
+            default: break
+            }
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        MainActor.assumeIsolated {
+            if let last = locations.last { finish(.success(last.coordinate)) }
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        MainActor.assumeIsolated { finish(.failure(error)) }
+    }
+}
+
+private struct LocationDenied: LocalizedError {
+    var errorDescription: String? {
+        "Allow location access for Groundlog in Settings to use your current position."
     }
 }
 

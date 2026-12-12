@@ -120,6 +120,8 @@ public struct Find: Codable, Identifiable, Hashable, Sendable {
     public let source: String
     public let hasPhoto: Bool
     public let createdAt: Date
+    public var latitude: Double?
+    public var longitude: Double?
 }
 
 /// Missing photo preserves an existing photo. removePhoto explicitly clears it during an edit.
@@ -132,6 +134,8 @@ public struct FindDraft: Codable, Equatable, Sendable {
     public var source = ""
     public var photo: Data?
     public var removePhoto = false
+    public var latitude: Double?
+    public var longitude: Double?
 
     public init() {}
 }

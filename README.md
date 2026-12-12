@@ -5,10 +5,10 @@ Native SwiftUI field journal for observations of pills, blister packs, and packa
 ## Connect to a journal
 
 1. Open Settings and enter the HTTPS address of a Groundlog server and your Anodyne base URL. The public Anodyne catalogue defaults to `https://anodyne.wiki`. Catalogue URLs use the HTTPS default port and fit in the 240-character source field. The journal and vision endpoints also support custom HTTPS ports.
-2. Open the account link for your server. Sign up through Google or a Mastodon instance supported by that server, choose a local username, and create a named device token.
+2. Open the account link for your server. Sign up with an emailed sign-in link (no password), Google, or a Mastodon instance supported by that server, choose a local username, and create a named device token.
 3. Enter the username and device token in the iOS app and test the connection. Public browsing works with the server address alone. My Finds, editing, reporting, and blocking use the signed-in account.
 
-Autocomplete queries the configured journal’s `/v1/substances` route with the selected catalogue URL. A form retains its draft during connection failures and uses a stable request ID when retrying. Enter Unknown for unlabeled items. Location is a manually supplied area.
+Autocomplete queries the configured journal’s `/v1/substances` route with the selected catalogue URL. A form retains its draft during connection failures and uses a stable request ID when retrying. Enter Unknown for unlabeled items. Location is a supplied area plus an optional map pin: tap the map, type a place and choose **Find place on map** (Apple geocoder), or choose **Use current location** (when-in-use permission). Without a pin, the server geocodes the text. The **Map** tab shows every find with coordinates in MapKit.
 
 ## Photo label reading
 

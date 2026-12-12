@@ -52,7 +52,7 @@ struct GroundlogApp: App {
     }
 }
 
-enum AppTab { case explore, mine, settings }
+enum AppTab { case explore, map, mine, settings }
 
 struct HomeView: View {
     @EnvironmentObject private var state: AppState
@@ -68,6 +68,12 @@ struct HomeView: View {
             .id("explore.\(state.connection.tokenSlot).\(state.hasToken)")
             .tabItem { Label("Explore", systemImage: "square.grid.2x2") }
             .tag(AppTab.explore)
+            NavigationStack {
+                FindsMapView(connect: { tab = .settings })
+            }
+            .id("map.\(state.connection.tokenSlot).\(state.hasToken)")
+            .tabItem { Label("Map", systemImage: "map") }
+            .tag(AppTab.map)
             NavigationStack {
                 FeedView(mine: true, connect: { tab = .settings })
                     .toolbar { newFindButton }

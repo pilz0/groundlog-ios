@@ -1,4 +1,5 @@
 import GroundlogCore
+import MapKit
 import SwiftUI
 
 private struct FeedScope: Hashable {
@@ -161,6 +162,62 @@ struct FeedView: View {
                 self.error = error.localizedDescription
             }
         }
+    }
+}
+
+extension Find {
+    var coordinate: CLLocationCoordinate2D? {
+        guard let latitude, let longitude else { return nil }
+        return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+}
+
+/// Every visible find with coordinates. Tapping a pin opens the find.
+struct FindsMapView: View {
+    @EnvironmentObject private var state: AppState
+    let connect: () -> Void
+    @State private var finds: [Find] = []
+    @State private var error: String?
+
+    var body: some View {
+        Group {
+            if state.connection.server.isEmpty {
+                ContentUnavailableView {
+                    Label("Choose a finds server", systemImage: "network")
+                } actions: {
+                    Button("Open Settings", action: connect).buttonStyle(.borderedProminent)
+                }
+            } else {
+                Map {
+                    ForEach(finds.filter { $0.coordinate != nil }) { find in
+                        Annotation(find.substance, coordinate: find.coordinate!) {
+                            NavigationLink(value: find) {
+                                Image(systemName: "mappin.circle.fill")
+                                    .font(.title)
+                                    .foregroundStyle(.white, .red)
+                            }
+                            .accessibilityLabel("\(find.substance) by @\(find.username)")
+                        }
+                    }
+                }
+                .overlay(alignment: .top) {
+                    if let error {
+                        Text(error).font(.footnote).padding(8).background(.regularMaterial, in: Capsule()).padding()
+                    }
+                }
+                .task(id: "\(state.connection.server)-\(state.revision)") {
+                    do {
+                        finds = try await state.client().map()
+                        error = nil
+                    } catch {
+                        if !Task.isCancelled { self.error = error.localizedDescription }
+                    }
+                }
+            }
+        }
+        .navigationDestination(for: Find.self) { find in FindDetail(initial: find) }
+        .navigationTitle("Map")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -353,6 +410,18 @@ struct FindDetail: View {
                     .background(
                         Color(.secondarySystemGroupedBackground),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    if let coordinate = find.coordinate {
+                        Map(
+                            initialPosition: .region(
+                                MKCoordinateRegion(
+                                    center: coordinate, latitudinalMeters: 1000, longitudinalMeters: 1000))
+                        ) {
+                            Marker(find.substance, coordinate: coordinate)
+                        }
+                        .frame(height: 200)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .accessibilityLabel("Map of the find location")
+                    }
                 }
                 .padding(.horizontal)
                 .padding(.bottom, 24)

@@ -67,6 +67,11 @@ public struct FindsClient: Sendable {
         return try await decode([Find].self, data: request(["finds"], query: query, authRequired: mine))
     }
 
+    /// Every visible find that has coordinates, newest first.
+    public func map() async throws -> [Find] {
+        try await decode([Find].self, data: request(["map"], limit: 8 * 1024 * 1024))
+    }
+
     public func find(id: Int) async throws -> Find {
         try await decode(Find.self, data: request(["finds", try recordID(id)]))
     }
@@ -120,9 +125,17 @@ public struct FindsClient: Sendable {
         } else if draft.removePhoto, id != nil {
             payload["photo"] = ""
         }
+        var body: [String: Any] = payload
+        if let latitude = draft.latitude, let longitude = draft.longitude {
+            guard (-90...90).contains(latitude), (-180...180).contains(longitude) else {
+                throw GroundlogError.invalidField("location")
+            }
+            body["latitude"] = latitude
+            body["longitude"] = longitude
+        }
         var path = ["finds"]
         if let id { path.append(try recordID(id)) }
-        let data = try JSONEncoder().encode(payload)
+        let data = try JSONSerialization.data(withJSONObject: body)
         struct Created: Decodable { let id: Int }
         let result = try await decode(
             Created.self,

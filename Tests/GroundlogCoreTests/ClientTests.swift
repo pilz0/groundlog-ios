@@ -82,13 +82,20 @@ final class ClientTests: XCTestCase {
         _ = try await client.publish(draft, editing: 7)
         draft.removePhoto = true
         _ = try await client.publish(draft, editing: 7)
+        draft.latitude = 48.2
+        draft.longitude = 16.37
+        _ = try await client.publish(draft, editing: 7)
         let requests = await recorder.history
-        XCTAssertEqual(requests.map(\.httpMethod), ["POST", "POST", "POST", "PATCH", "PATCH"])
+        let located = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: XCTUnwrap(requests[5].httpBody)) as? [String: Any])
+        XCTAssertEqual(located["latitude"] as? Double, 48.2)
+        XCTAssertEqual(located["longitude"] as? Double, 16.37)
+        XCTAssertEqual(requests.map(\.httpMethod), ["POST", "POST", "POST", "PATCH", "PATCH", "PATCH"])
         XCTAssertEqual(requests[3].url?.path, "/v1/finds/7")
         XCTAssertEqual(
             requests[0].value(forHTTPHeaderField: "Authorization"),
             "Basic " + Data("alice:\(token)".utf8).base64EncodedString())
-        let bodies = try requests.map {
+        let bodies = try requests.prefix(5).map {
             try JSONDecoder().decode([String: String].self, from: XCTUnwrap($0.httpBody))
         }
         XCTAssertEqual(bodies[0]["requestId"], bodies[1]["requestId"])
