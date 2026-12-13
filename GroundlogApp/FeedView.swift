@@ -325,11 +325,10 @@ struct FindDetail: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.dismiss) private var dismiss
     private enum DetailAlert {
-        case delete, block
+        case block
         case notice(String)
         var title: String {
             switch self {
-            case .delete: return "Delete Find?"
             case .block: return "Block Author?"
             case .notice: return "Groundlog"
             }
@@ -338,6 +337,7 @@ struct FindDetail: View {
 
     @State private var find: Find
     @State private var activeAlert: DetailAlert?
+    @State private var confirmingDelete = false
     @State private var editing = false
     @State private var busy = false
     @State private var dismissed = false
@@ -438,12 +438,28 @@ struct FindDetail: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        if isOwner {
-                            Button("Delete Find", systemImage: "trash", role: .destructive) {
-                                activeAlert = .delete
+                    if isOwner {
+                        // Like Photos: a plain trash button opens a sheet with one destructive choice.
+                        Button {
+                            confirmingDelete = true
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .disabled(busy)
+                        .accessibilityLabel("Delete Find")
+                        .confirmationDialog(
+                            "This find and its photograph will be deleted from the server.",
+                            isPresented: $confirmingDelete, titleVisibility: .visible
+                        ) {
+                            Button("Delete Find", role: .destructive) {
+                                perform {
+                                    try await state.client(requireAccount: true).delete(id: find.id)
+                                    leaveUnavailableFind()
+                                }
                             }
-                        } else {
+                        }
+                    } else {
+                        Menu {
                             Button("Report Find", systemImage: "flag") {
                                 perform {
                                     try await state.client(requireAccount: true).report(id: find.id)
@@ -453,12 +469,12 @@ struct FindDetail: View {
                             Button("Block @\(find.username)", systemImage: "hand.raised", role: .destructive) {
                                 activeAlert = .block
                             }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
                         }
-                    } label: {
-                        Image(systemName: isOwner ? "trash" : "ellipsis.circle")
+                        .disabled(busy)
+                        .accessibilityLabel("More actions")
                     }
-                    .disabled(busy)
-                    .accessibilityLabel(isOwner ? "Delete actions" : "More actions")
                 }
             }
         }
@@ -490,14 +506,6 @@ struct FindDetail: View {
             presenting: activeAlert
         ) { alert in
             switch alert {
-            case .delete:
-                Button("Delete Find", role: .destructive) {
-                    perform {
-                        try await state.client(requireAccount: true).delete(id: find.id)
-                        leaveUnavailableFind()
-                    }
-                }
-                Button("Cancel", role: .cancel) {}
             case .block:
                 Button("Block Author", role: .destructive) {
                     perform {
@@ -511,8 +519,6 @@ struct FindDetail: View {
             }
         } message: { alert in
             switch alert {
-            case .delete:
-                Text("This deletes the find and its photograph from the server.")
             case .block:
                 Text("Posts by @\(find.username) will be hidden.")
             case .notice(let message):
