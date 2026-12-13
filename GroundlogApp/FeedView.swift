@@ -438,12 +438,16 @@ struct FindDetail: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        if isOwner {
-                            Button("Delete Find", systemImage: "trash", role: .destructive) {
-                                activeAlert = .delete
-                            }
-                        } else {
+                    if isOwner {
+                        Button(role: .destructive) {
+                            activeAlert = .delete
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .disabled(busy)
+                        .accessibilityLabel("Delete Find")
+                    } else {
+                        Menu {
                             Button("Report Find", systemImage: "flag") {
                                 perform {
                                     try await state.client(requireAccount: true).report(id: find.id)
@@ -453,12 +457,12 @@ struct FindDetail: View {
                             Button("Block @\(find.username)", systemImage: "hand.raised", role: .destructive) {
                                 activeAlert = .block
                             }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
                         }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
+                        .disabled(busy)
+                        .accessibilityLabel("More actions")
                     }
-                    .disabled(busy)
-                    .accessibilityLabel("More actions")
                 }
             }
         }
