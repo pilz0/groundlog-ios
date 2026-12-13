@@ -240,9 +240,9 @@ struct EditorView: View {
                     } label: {
                         Label("Use \(photoLocation) from Photo", systemImage: "location")
                     }
-                } else if let photoCoordinate, !locatingPhoto {
+                } else if photoLocation == nil, let photoCoordinate, !locatingPhoto {
                     Button {
-                        lookupPhotoLocation(photoCoordinate, version: photoVersion)
+                        lookupPhotoLocation(photoCoordinate, version: photoVersion, force: true)
                     } label: {
                         Label("Look Up Photo City", systemImage: "location")
                     }
@@ -257,7 +257,9 @@ struct EditorView: View {
             }
 
             Section {
-                if let photoCoordinate {
+                if let photoCoordinate,
+                    pin?.latitude != photoCoordinate.latitude || pin?.longitude != photoCoordinate.longitude
+                {
                     Button {
                         setPin(
                             CLLocationCoordinate2D(
@@ -498,6 +500,7 @@ struct EditorView: View {
         }
         cancelReading()
         cancelLocationLookup()
+        let previousPhotoLocation = photoLocation
         photoLocation = nil
         photoCoordinate = nil
         review = nil
@@ -514,15 +517,32 @@ struct EditorView: View {
             model.draft.photo = prepared.jpeg
             model.draft.removePhoto = false
             review = nil
-            if let location = prepared.location {
-                photoLocation = location
-            } else if let coordinate = prepared.coordinate {
+            // GPS metadata places the pin directly; the readable "City, Country" summary
+            // comes from IPTC fields or, failing that, a reverse geocode of the same point.
+            if let coordinate = prepared.coordinate {
                 photoCoordinate = coordinate
+                setPin(CLLocationCoordinate2D(latitude: coordinate.latitude, longitude: coordinate.longitude))
+            }
+            if let location = prepared.location {
+                applyPhotoLocation(location, replacing: previousPhotoLocation)
+            } else if let coordinate = prepared.coordinate {
+                lookupPhotoLocation(coordinate, version: version, replacing: previousPhotoLocation)
             }
         } catch { if !Task.isCancelled { activeAlert = .notice(error.localizedDescription) } }
     }
 
-    private func lookupPhotoLocation(_ coordinate: PhotoCoordinate, version: Int) {
+    /// Fills the text field unless the person typed something other than an earlier photo's summary.
+    private func applyPhotoLocation(_ location: String, replacing previous: String?, force: Bool = false) {
+        photoLocation = location
+        let current = model.draft.location.trimmingCharacters(in: .whitespacesAndNewlines)
+        if force || current.isEmpty || current == previous {
+            model.draft.location = location
+        }
+    }
+
+    private func lookupPhotoLocation(
+        _ coordinate: PhotoCoordinate, version: Int, replacing previous: String? = nil, force: Bool = false
+    ) {
         locatingPhoto = true
         locationTask = Task { @MainActor in
             defer {
@@ -534,9 +554,7 @@ struct EditorView: View {
             guard let location = await PhotoLocation.lookup(for: coordinate),
                 !Task.isCancelled, version == photoVersion
             else { return }
-            photoLocation = location
-            photoCoordinate = nil
-            model.draft.location = location
+            applyPhotoLocation(location, replacing: previous, force: force)
         }
     }
 
