@@ -5,12 +5,140 @@
 	};
 	objectVersion = 77;
 	objects = {
-		244210E48437B6556980A702 = {
+
+/* Begin PBXBuildFile section */
+		28C41AC5A6899093BDC95F52 /* Resources/PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A4CC6BC01A927E2A78FD3BEC /* Resources/PrivacyInfo.xcprivacy */; };
+		55C843E56DE03F765C9C6220 /* GroundlogCore in Frameworks */ = {isa = PBXBuildFile; productRef = 0D45F5FD462B8C70BFFB1002 /* GroundlogCore */; };
+		C0B1D2F7E1BC6C1ADB25C9AB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8BF729FFE074CAEE622C0292 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		1241936D4DD3AAD68FE7BFBD /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 244210E48437B6556980A702 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A172CEDCAE47474B615C54D5;
+			remoteInfo = Groundlog;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		81EA81D282A15055A1CB37F2 /* Groundlog.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Groundlog.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8BF729FFE074CAEE622C0292 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		9964AA83AB0B16D659FB94E6 /* GroundlogUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GroundlogUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A4CC6BC01A927E2A78FD3BEC /* Resources/PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = Resources/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		B34C750FF24EA54459A88EA7 /* GroundlogApp */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = GroundlogApp;
+			sourceTree = "<group>";
+		};
+		CAE3EC85ADBB4BDAB0748375 /* GroundlogUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = GroundlogUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		91024282FFD499F5807DB5BC /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				55C843E56DE03F765C9C6220 /* GroundlogCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		91D9BD03D723BF0123C9DD1D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0A3E27B8CA818264D75C8D81 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				81EA81D282A15055A1CB37F2 /* Groundlog.app */,
+				9964AA83AB0B16D659FB94E6 /* GroundlogUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		0D6E4079E36703EBD37C0072 = {
+			isa = PBXGroup;
+			children = (
+				B34C750FF24EA54459A88EA7 /* GroundlogApp */,
+				CAE3EC85ADBB4BDAB0748375 /* GroundlogUITests */,
+				8BF729FFE074CAEE622C0292 /* Assets.xcassets */,
+				A4CC6BC01A927E2A78FD3BEC /* Resources/PrivacyInfo.xcprivacy */,
+				0A3E27B8CA818264D75C8D81 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A172CEDCAE47474B615C54D5 /* Groundlog */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3C6F2330BA80D2836F6F2138 /* Build configuration list for PBXNativeTarget "Groundlog" */;
+			buildPhases = (
+				D8AFF257B45D0C513672EC45 /* Sources */,
+				91024282FFD499F5807DB5BC /* Frameworks */,
+				DC549ACCB7C726C62ECFD4E2 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B34C750FF24EA54459A88EA7 /* GroundlogApp */,
+			);
+			name = Groundlog;
+			packageProductDependencies = (
+				0D45F5FD462B8C70BFFB1002 /* GroundlogCore */,
+			);
+			productName = Groundlog;
+			productReference = 81EA81D282A15055A1CB37F2 /* Groundlog.app */;
+			productType = "com.apple.product-type.application";
+		};
+		D3EF7DE562F9A4A34A9A0B05 /* GroundlogUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F08FB0462540C66E59AAA70C /* Build configuration list for PBXNativeTarget "GroundlogUITests" */;
+			buildPhases = (
+				6AD5D292D15FD66B4DB37194 /* Sources */,
+				91D9BD03D723BF0123C9DD1D /* Frameworks */,
+				A5C60DFF93C6FA09176D759C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				13F8B5E19FC909E17B6E3E0F /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				CAE3EC85ADBB4BDAB0748375 /* GroundlogUITests */,
+			);
+			name = GroundlogUITests;
+			packageProductDependencies = (
+			);
+			productName = GroundlogUITests;
+			productReference = 9964AA83AB0B16D659FB94E6 /* GroundlogUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		244210E48437B6556980A702 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
 				LastSwiftUpdateCheck = 1640;
-				LastUpgradeCheck = 1640;
+				LastUpgradeCheck = 2620;
 				TargetAttributes = {
 					A172CEDCAE47474B615C54D5 = {
 						CreatedOnToolsVersion = 16.4;
@@ -21,7 +149,7 @@
 					};
 				};
 			};
-			buildConfigurationList = DF10D92617D0252A0BF9C919;
+			buildConfigurationList = DF10D92617D0252A0BF9C919 /* Build configuration list for PBXProject "Groundlog" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -31,318 +159,110 @@
 			mainGroup = 0D6E4079E36703EBD37C0072;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				BC4A71180870F7945155FBB0,
+				BC4A71180870F7945155FBB0 /* XCLocalSwiftPackageReference "." */,
 			);
 			preferredProjectObjectVersion = 77;
-			productRefGroup = 0A3E27B8CA818264D75C8D81;
+			productRefGroup = 0A3E27B8CA818264D75C8D81 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				A172CEDCAE47474B615C54D5,
-				D3EF7DE562F9A4A34A9A0B05,
+				A172CEDCAE47474B615C54D5 /* Groundlog */,
+				D3EF7DE562F9A4A34A9A0B05 /* GroundlogUITests */,
 			);
 		};
-		0D6E4079E36703EBD37C0072 = {
-			isa = PBXGroup;
-			children = (
-				B34C750FF24EA54459A88EA7,
-				CAE3EC85ADBB4BDAB0748375,
-				8BF729FFE074CAEE622C0292,
-				A4CC6BC01A927E2A78FD3BEC,
-				0A3E27B8CA818264D75C8D81,
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A5C60DFF93C6FA09176D759C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
-			sourceTree = "<group>";
+			runOnlyForDeploymentPostprocessing = 0;
 		};
-		B34C750FF24EA54459A88EA7 = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = GroundlogApp;
-			sourceTree = "<group>";
-		};
-		CAE3EC85ADBB4BDAB0748375 = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = GroundlogUITests;
-			sourceTree = "<group>";
-		};
-		0A3E27B8CA818264D75C8D81 = {
-			isa = PBXGroup;
-			children = (
-				81EA81D282A15055A1CB37F2,
-				9964AA83AB0B16D659FB94E6,
+		DC549ACCB7C726C62ECFD4E2 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0B1D2F7E1BC6C1ADB25C9AB /* Assets.xcassets in Resources */,
+				28C41AC5A6899093BDC95F52 /* Resources/PrivacyInfo.xcprivacy in Resources */,
 			);
-			name = Products;
-			sourceTree = "<group>";
+			runOnlyForDeploymentPostprocessing = 0;
 		};
-		8BF729FFE074CAEE622C0292 = {
-			isa = PBXFileReference;
-			lastKnownFileType = folder.assetcatalog;
-			path = Assets.xcassets;
-			sourceTree = "<group>";
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		6AD5D292D15FD66B4DB37194 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
 		};
-		A4CC6BC01A927E2A78FD3BEC = {
-			isa = PBXFileReference;
-			lastKnownFileType = text.xml;
-			path = "Resources/PrivacyInfo.xcprivacy";
-			sourceTree = "<group>";
+		D8AFF257B45D0C513672EC45 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
 		};
-		81EA81D282A15055A1CB37F2 = {
-			isa = PBXFileReference;
-			explicitFileType = wrapper.application;
-			includeInIndex = 0;
-			path = Groundlog.app;
-			sourceTree = BUILT_PRODUCTS_DIR;
-		};
-		9964AA83AB0B16D659FB94E6 = {
-			isa = PBXFileReference;
-			explicitFileType = wrapper.cfbundle;
-			includeInIndex = 0;
-			path = GroundlogUITests.xctest;
-			sourceTree = BUILT_PRODUCTS_DIR;
-		};
-		BC4A71180870F7945155FBB0 = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = .;
-		};
-		0D45F5FD462B8C70BFFB1002 = {
-			isa = XCSwiftPackageProductDependency;
-			package = BC4A71180870F7945155FBB0;
-			productName = GroundlogCore;
-		};
-		55C843E56DE03F765C9C6220 = {
-			isa = PBXBuildFile;
-			productRef = 0D45F5FD462B8C70BFFB1002;
-		};
-		C0B1D2F7E1BC6C1ADB25C9AB = {
-			isa = PBXBuildFile;
-			fileRef = 8BF729FFE074CAEE622C0292;
-		};
-		28C41AC5A6899093BDC95F52 = {
-			isa = PBXBuildFile;
-			fileRef = A4CC6BC01A927E2A78FD3BEC;
-		};
-		1241936D4DD3AAD68FE7BFBD = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 244210E48437B6556980A702;
-			proxyType = 1;
-			remoteGlobalIDString = A172CEDCAE47474B615C54D5;
-			remoteInfo = Groundlog;
-		};
-		13F8B5E19FC909E17B6E3E0F = {
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		13F8B5E19FC909E17B6E3E0F /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = A172CEDCAE47474B615C54D5;
-			targetProxy = 1241936D4DD3AAD68FE7BFBD;
+			target = A172CEDCAE47474B615C54D5 /* Groundlog */;
+			targetProxy = 1241936D4DD3AAD68FE7BFBD /* PBXContainerItemProxy */;
 		};
-		D8AFF257B45D0C513672EC45 = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		91024282FFD499F5807DB5BC = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				55C843E56DE03F765C9C6220,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		DC549ACCB7C726C62ECFD4E2 = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				C0B1D2F7E1BC6C1ADB25C9AB,
-				28C41AC5A6899093BDC95F52,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		A172CEDCAE47474B615C54D5 = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 3C6F2330BA80D2836F6F2138;
-			buildPhases = (
-				D8AFF257B45D0C513672EC45,
-				91024282FFD499F5807DB5BC,
-				DC549ACCB7C726C62ECFD4E2,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			fileSystemSynchronizedGroups = (
-				B34C750FF24EA54459A88EA7,
-			);
-			name = Groundlog;
-			packageProductDependencies = (
-				0D45F5FD462B8C70BFFB1002,
-			);
-			productName = Groundlog;
-			productReference = 81EA81D282A15055A1CB37F2;
-			productType = "com.apple.product-type.application";
-		};
-		6AD5D292D15FD66B4DB37194 = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		91D9BD03D723BF0123C9DD1D = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		A5C60DFF93C6FA09176D759C = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		D3EF7DE562F9A4A34A9A0B05 = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = F08FB0462540C66E59AAA70C;
-			buildPhases = (
-				6AD5D292D15FD66B4DB37194,
-				91D9BD03D723BF0123C9DD1D,
-				A5C60DFF93C6FA09176D759C,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				13F8B5E19FC909E17B6E3E0F,
-			);
-			fileSystemSynchronizedGroups = (
-				CAE3EC85ADBB4BDAB0748375,
-			);
-			name = GroundlogUITests;
-			packageProductDependencies = (
-			);
-			productName = GroundlogUITests;
-			productReference = 9964AA83AB0B16D659FB94E6;
-			productType = "com.apple.product-type.bundle.ui-testing";
-		};
-		73EBF6644258C120893E685D = {
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0B0C687DF8B6B8DC790B519C /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
 				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
 				CLANG_WARN_UNREACHABLE_CODE = YES;
-				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
-				GCC_WARN_UNUSED_FUNCTION = YES;
-				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				SDKROOT = iphoneos;
-				SWIFT_VERSION = 5.0;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
-				ENABLE_STRICT_OBJC_MSGSEND = YES;
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				DEBUG_INFORMATION_FORMAT = dwarf;
-				ENABLE_TESTABILITY = YES;
-				ONLY_ACTIVE_ARCH = YES;
-				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
-			};
-			name = Debug;
-		};
-		0B0C687DF8B6B8DC790B519C = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CLANG_ENABLE_MODULES = YES;
-				CLANG_ENABLE_OBJC_ARC = YES;
-				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
-				CLANG_WARN_UNREACHABLE_CODE = YES;
-				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
-				GCC_WARN_UNUSED_FUNCTION = YES;
-				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				SDKROOT = iphoneos;
-				SWIFT_VERSION = 5.0;
-				ENABLE_USER_SCRIPT_SANDBOXING = YES;
-				ENABLE_STRICT_OBJC_MSGSEND = YES;
-				ALWAYS_SEARCH_USER_PATHS = NO;
-				SWIFT_EMIT_LOC_STRINGS = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
 				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
 		};
-		DF10D92617D0252A0BF9C919 = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				73EBF6644258C120893E685D,
-				0B0C687DF8B6B8DC790B519C,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		B00CCDD09424E369308D67FA = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
-				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.2.0;
-				PRODUCT_BUNDLE_IDENTIFIER = org.groundlog.ios;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SUPPORTS_MACCATALYST = NO;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Groundlog uses your location only when you choose to pin a find at your current position.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-				);
-			};
-			name = Debug;
-		};
-		1B104479E55E37CF8A63CBDF = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
-				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.2.0;
-				PRODUCT_BUNDLE_IDENTIFIER = org.groundlog.ios;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SUPPORTS_MACCATALYST = NO;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Groundlog uses your location only when you choose to pin a find at your current position.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-				);
-			};
-			name = Release;
-		};
-		3C6F2330BA80D2836F6F2138 = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				B00CCDD09424E369308D67FA,
-				1B104479E55E37CF8A63CBDF,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		156F725150A84FCB69393542 = {
+		156F725150A84FCB69393542 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
@@ -358,7 +278,110 @@
 			};
 			name = Debug;
 		};
-		C23B5A69B2E27C3E5F160FC6 = {
+		1B104479E55E37CF8A63CBDF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = 82DVJK2UZ6;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Groundlog uses your location only when you choose to pin a find at your current position.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.groundlog.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		73EBF6644258C120893E685D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		B00CCDD09424E369308D67FA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = 82DVJK2UZ6;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.social-networking";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Groundlog uses your location only when you choose to pin a find at your current position.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.groundlog.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C23B5A69B2E27C3E5F160FC6 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
@@ -374,15 +397,52 @@
 			};
 			name = Release;
 		};
-		F08FB0462540C66E59AAA70C = {
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3C6F2330BA80D2836F6F2138 /* Build configuration list for PBXNativeTarget "Groundlog" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				156F725150A84FCB69393542,
-				C23B5A69B2E27C3E5F160FC6,
+				B00CCDD09424E369308D67FA /* Debug */,
+				1B104479E55E37CF8A63CBDF /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		DF10D92617D0252A0BF9C919 /* Build configuration list for PBXProject "Groundlog" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				73EBF6644258C120893E685D /* Debug */,
+				0B0C687DF8B6B8DC790B519C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F08FB0462540C66E59AAA70C /* Build configuration list for PBXNativeTarget "GroundlogUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				156F725150A84FCB69393542 /* Debug */,
+				C23B5A69B2E27C3E5F160FC6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		BC4A71180870F7945155FBB0 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0D45F5FD462B8C70BFFB1002 /* GroundlogCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BC4A71180870F7945155FBB0 /* XCLocalSwiftPackageReference "." */;
+			productName = GroundlogCore;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
-	rootObject = 244210E48437B6556980A702;
+	rootObject = 244210E48437B6556980A702 /* Project object */;
 }
