@@ -153,7 +153,9 @@ struct FeedView: View {
             }
         }
         .navigationDestination(for: Find.self) { find in
-            FindDetail(initial: find)
+            FindDetail(initial: find, entries: $entries) {
+                await load(reset: false)
+            }
         }
         .navigationTitle(mine ? "My Finds" : "Explore")
     }
@@ -249,7 +251,9 @@ struct FindsMapView: View {
                 }
             }
         }
-        .navigationDestination(for: Find.self) { find in FindDetail(initial: find) }
+        .navigationDestination(for: Find.self) { find in
+            FindDetail(initial: find, entries: $finds)
+        }
         .navigationTitle("Map")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -561,16 +565,24 @@ struct FindDetail: View {
     @State private var busy = false
     @State private var dismissed = false
     @State private var actionTask: Task<Void, Never>?
-    private let originID: Int
+    @Binding private var entries: [Find]
+    private let loadMore: () async -> Void
 
-    init(initial: Find) {
+    init(initial: Find, entries: Binding<[Find]>, loadMore: @escaping () async -> Void = {}) {
         _find = State(initialValue: initial)
-        originID = initial.id
+        _entries = entries
+        self.loadMore = loadMore
+    }
+
+    private var selection: Binding<Int> {
+        Binding(get: { find.id }, set: { id in
+            if !busy, let next = entries.first(where: { $0.id == id }) { find = next }
+        })
     }
 
     private var isOwner: Bool { state.connection.username == find.username }
 
-    var body: some View {
+    private func page(_ find: Find) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if find.hasPhoto {
@@ -647,6 +659,21 @@ struct FindDetail: View {
             }
         }
         .background(Color(.systemGroupedBackground))
+    }
+
+    var body: some View {
+        TabView(selection: selection) {
+            ForEach(entries.contains(where: { $0.id == find.id }) ? entries : [find]) { entry in
+                page(entry.id == find.id ? find : entry).tag(entry.id)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .allowsHitTesting(!busy)
+        .onChange(of: find.id, initial: true) { _, id in
+            if entries.suffix(3).contains(where: { $0.id == id }) {
+                Task { await loadMore() }
+            }
+        }
         .navigationTitle("Find")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -697,14 +724,18 @@ struct FindDetail: View {
                 }
             }
         }
-        .task(id: state.revision) {
+        .task(id: [state.revision, find.id]) {
             guard !dismissed else { return }
+            let id = find.id
             do {
-                let fresh = try await state.client().find(id: originID)
-                guard !Task.isCancelled, !dismissed else { return }
+                let fresh = try await state.client().find(id: id)
+                guard !Task.isCancelled, !dismissed, find.id == id else { return }
                 find = fresh
+                if let index = entries.firstIndex(where: { $0.id == id }), entries[index] != fresh {
+                    entries[index] = fresh
+                }
             } catch {
-                guard !Task.isCancelled, !dismissed else { return }
+                guard !Task.isCancelled, !dismissed, find.id == id else { return }
                 if let failure = error as? GroundlogError, failure == .http(404) {
                     leaveUnavailableFind()
                 } else {
