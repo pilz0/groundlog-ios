@@ -320,7 +320,10 @@ struct ProviderSettings: Codable, Hashable {
             credentials: VisionCredentials(endpoint: endpoint, key: key))
     }
 
-    func refresh() { revision += 1 }
+    func refresh() {
+        FindCache.invalidate()
+        revision += 1
+    }
 
     func refreshPhoto(id: Int) -> Int {
         let previous = photoRevisions[id, default: 0]

@@ -7,6 +7,33 @@ private struct FeedScope: Hashable {
     let username: String
     let hasToken: Bool
     let photos: Bool
+    let mine: Bool
+
+    var cacheURL: URL {
+        let name = DeviceSecrets.account(server, username, String(hasToken), String(photos), String(mine))
+        return FindCache.directory.appending(path: name)
+    }
+}
+
+enum FindCache {
+    static let directory = URL.cachesDirectory.appending(path: "FindPages", directoryHint: .isDirectory)
+
+    static func read(_ url: URL) async -> [Find]? {
+        guard let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+              modified.timeIntervalSinceNow > -86400,
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode([Find].self, from: data)
+    }
+
+    static func save(_ rows: [Find], to url: URL) {
+        guard let data = try? JSONEncoder().encode(rows) else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? data.write(to: url, options: [.atomic, .completeFileProtection])
+    }
+
+    static func invalidate() {
+        try? FileManager.default.removeItem(at: directory)
+    }
 }
 
 private struct FeedQuery: Hashable {
@@ -31,7 +58,7 @@ struct FeedView: View {
         FeedQuery(
             scope: FeedScope(
                 server: state.connection.server, username: state.connection.username,
-                hasToken: state.hasToken, photos: !mine && photos),
+                hasToken: state.hasToken, photos: !mine && photos, mine: mine),
             revision: state.revision)
     }
 
@@ -137,7 +164,8 @@ struct FeedView: View {
         generation = ticket
         error = nil
         loading = true
-        let scope = query.scope
+        let request = query
+        let scope = request.scope
         if displayedScope != scope {
             entries = []
             hasMore = false
@@ -146,12 +174,18 @@ struct FeedView: View {
         defer { if generation == ticket { loading = false } }
         do {
             let client = try state.client(requireAccount: mine)
+            if reset && entries.isEmpty {
+                let cached = await FindCache.read(scope.cacheURL)
+                guard !Task.isCancelled, generation == ticket, query == request else { return }
+                if let cached { entries = cached }
+            }
             let rows = try await client.list(
                 photosOnly: !mine && photos, mine: mine,
                 before: reset ? nil : entries.last?.id)
-            guard !Task.isCancelled, generation == ticket, query.scope == scope else { return }
+            guard !Task.isCancelled, generation == ticket, query == request else { return }
             if reset {
                 entries = rows
+                FindCache.save(rows, to: scope.cacheURL)
             } else {
                 entries.append(contentsOf: rows)
             }
@@ -263,6 +297,33 @@ private struct FindTile: View {
     }
 }
 
+private enum PhotoDisk {
+    private static let cache = URLCache(memoryCapacity: 0, diskCapacity: 200 * 1024 * 1024,
+                                        directory: URL.cachesDirectory.appending(path: "GroundlogPhotos"))
+
+    // Local cache identifiers only; these requests are never sent.
+    static func request(_ key: String) -> URLRequest {
+        URLRequest(url: URL(string: "https://photos.invalid/\(key)")!)
+    }
+
+    static func read(_ request: URLRequest) async -> Data? {
+        guard let entry = cache.cachedResponse(for: request),
+              let saved = entry.userInfo?["saved"] as? Date,
+              saved.timeIntervalSinceNow > -86400 else { return nil }
+        return entry.data
+    }
+
+    static func save(_ data: Data, for request: URLRequest) {
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        cache.storeCachedResponse(CachedURLResponse(response: response, data: data,
+            userInfo: ["saved": Date()], storagePolicy: .allowed), for: request)
+    }
+
+    static func remove(_ request: URLRequest) {
+        cache.removeCachedResponse(for: request)
+    }
+}
+
 @MainActor enum PhotoCache {
     private static let previews: NSCache<NSString, UIImage> = cache(megabytes: 22)
     private static let details: NSCache<NSString, UIImage> = cache(megabytes: 32)
@@ -278,28 +339,48 @@ private struct FindTile: View {
         "\(tokenSlot)-\(id)-\(revision)"
     }
 
+    static func cached(_ key: String, large: Bool) -> UIImage? {
+        (large ? details : previews).object(forKey: key as NSString)
+    }
+
     static func evict(tokenSlot: String, id: Int, revision: Int) {
+        PhotoDisk.remove(PhotoDisk.request("\(tokenSlot)-\(id)"))
         let scope = key(tokenSlot: tokenSlot, id: id, revision: revision) as NSString
         previews.removeObject(forKey: scope)
         details.removeObject(forKey: scope)
         originals.removeObject(forKey: scope)
     }
 
-    static func image(key: String, large: Bool, download: () async throws -> Data) async throws -> UIImage {
+    static func image(key: String, diskKey: String, large: Bool, download: () async throws -> Data) async throws -> UIImage {
         let scope = key as NSString
         let store = large ? details : previews
         if let cached = store.object(forKey: scope) { return cached }
 
         // Both sizes use the same download. Only retain bytes that decoded successfully.
+        // Revisions are session-local; edits explicitly evict the stable disk entry.
+        let request = PhotoDisk.request(diskKey)
         let original = originals.object(forKey: scope)
+        let maximum = large ? 1600 : 500
+        var bytes = original as Data?
+        if bytes == nil { bytes = await PhotoDisk.read(request) }
+        try Task.checkCancellation()
         let data: Data
-        if let original {
-            data = original as Data
+        let image: CGImage
+        var cachedImage: CGImage?
+        if let bytes {
+            cachedImage = try? await PhotoThumbnail.decode(bytes, maximum: maximum)
+        }
+        if let bytes, let decoded = cachedImage {
+            data = bytes
+            image = decoded
         } else {
+            try Task.checkCancellation()
             data = try await download()
             try Task.checkCancellation()
+            image = try await PhotoThumbnail.decode(data, maximum: maximum)
+            try Task.checkCancellation()
+            PhotoDisk.save(data, for: request)
         }
-        let image = try await PhotoThumbnail.decode(data, maximum: large ? 1600 : 500)
         try Task.checkCancellation()
         if original == nil {
             originals.setObject(data as NSData, forKey: scope, cost: data.count)
@@ -310,12 +391,97 @@ private struct FindTile: View {
     }
 }
 
+private struct ZoomablePhoto: UIViewRepresentable {
+    let image: UIImage
+
+    func makeUIView(context: Context) -> PhotoView { PhotoView() }
+
+    func updateUIView(_ view: PhotoView, context: Context) {
+        view.photo.image = image
+    }
+
+    final class PhotoView: UIView {
+        let photo = UIImageView()
+        private var centerOffset = CGPoint.zero
+        private var returnAnimator: UIViewPropertyAnimator?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            photo.contentMode = .scaleAspectFit
+            addSubview(photo)
+            addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(zoom(_:))))
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if photo.superview === self { photo.frame = bounds }
+        }
+
+        override func willMove(toWindow newWindow: UIWindow?) {
+            if newWindow !== window { reset() }
+            super.willMove(toWindow: newWindow)
+        }
+
+        @objc private func zoom(_ pinch: UIPinchGestureRecognizer) {
+            guard let window, pinch.state == .began || pinch.state == .changed else {
+                animateReturn()
+                return
+            }
+            let midpoint = pinch.location(in: window)
+            if pinch.state == .began {
+                returnAnimator?.stopAnimation(true)
+                returnAnimator = nil
+                photo.transform = .identity
+                // Keep the gesture on the stationary view, outside the moving image.
+                let frame = convert(bounds, to: window)
+                centerOffset = CGPoint(x: frame.midX - midpoint.x, y: frame.midY - midpoint.y)
+                window.addSubview(photo)
+                photo.frame = frame
+            }
+            let scale = max(1, pinch.scale)
+            photo.transform = CGAffineTransform(scaleX: scale, y: scale)
+            photo.center = CGPoint(
+                x: midpoint.x + centerOffset.x * scale,
+                y: midpoint.y + centerOffset.y * scale)
+        }
+
+        private func animateReturn() {
+            guard let window, photo.superview === window, !UIAccessibility.isReduceMotionEnabled else {
+                reset()
+                return
+            }
+            let target = convert(bounds, to: window)
+            let animator = UIViewPropertyAnimator(duration: 0.28, dampingRatio: 1) { [photo] in
+                photo.transform = .identity
+                photo.center = CGPoint(x: target.midX, y: target.midY)
+            }
+            animator.addCompletion { [weak self] _ in
+                self?.returnAnimator = nil
+                self?.reset()
+            }
+            returnAnimator = animator
+            animator.startAnimation()
+        }
+
+        private func reset() {
+            returnAnimator?.stopAnimation(true)
+            returnAnimator = nil
+            guard photo.superview !== self else { return }
+            photo.transform = .identity
+            addSubview(photo)
+            photo.frame = bounds
+        }
+    }
+}
+
 struct ServerPhoto: View {
     @EnvironmentObject private var state: AppState
     let id: Int
     let large: Bool
-    @GestureState private var pinch: MagnifyGesture.Value? = nil
     @State private var rendered: UIImage?
+    @State private var downloading = false
     @State private var failed = false
 
     private var key: String {
@@ -324,30 +490,30 @@ struct ServerPhoto: View {
 
     var body: some View {
         Group {
-            if let rendered {
-                let image = Image(uiImage: rendered).resizable()
+            if let rendered = PhotoCache.cached(key, large: large) ?? rendered {
                 if large {
-                    image.scaledToFit()
-                        .scaleEffect(max(1, pinch?.magnification ?? 1), anchor: pinch?.startAnchor ?? .center)
-                        .clipped()
-                        .gesture(MagnifyGesture().updating($pinch) { value, state, _ in
-                            state = value
-                        })
+                    ZoomablePhoto(image: rendered)
+                        .aspectRatio(rendered.size, contentMode: .fit)
                 } else {
-                    image.scaledToFill()
+                    Image(uiImage: rendered).resizable().scaledToFill()
                 }
             } else if failed {
                 Label("Photo unavailable", systemImage: "photo").font(.caption).foregroundStyle(.secondary)
-            } else {
+            } else if downloading {
                 ProgressView()
+            } else {
+                Color.clear
             }
         }
         .task(id: "\(key)-\(large)") {
+            downloading = false
             rendered = nil
             failed = false
             do {
-                rendered = try await PhotoCache.image(key: key, large: large) {
-                    try await state.client().photo(id: id)
+                let diskKey = "\(state.connection.tokenSlot)-\(id)"
+                rendered = try await PhotoCache.image(key: key, diskKey: diskKey, large: large) {
+                    downloading = true
+                    return try await state.client().photo(id: id)
                 }
             } catch {
                 if !Task.isCancelled { failed = true }
