@@ -345,24 +345,33 @@ private enum PhotoDisk {
 
     static func evict(tokenSlot: String, id: Int, revision: Int) {
         PhotoDisk.remove(PhotoDisk.request("\(tokenSlot)-\(id)"))
+        PhotoDisk.remove(PhotoDisk.request("\(tokenSlot)-\(id)/thumbnail"))
         let scope = key(tokenSlot: tokenSlot, id: id, revision: revision) as NSString
         previews.removeObject(forKey: scope)
         details.removeObject(forKey: scope)
         originals.removeObject(forKey: scope)
     }
 
-    static func image(key: String, diskKey: String, large: Bool, download: () async throws -> Data) async throws -> UIImage {
+    private static var legacyUntil: [Endpoint: Date] = [:]
+
+    static func image(key: String, diskKey: String, large: Bool, id: Int, client: () throws -> FindsClient) async throws -> UIImage {
         let scope = key as NSString
         let store = large ? details : previews
         if let cached = store.object(forKey: scope) { return cached }
 
-        // Both sizes use the same download. Only retain bytes that decoded successfully.
+        // An original can supply both sizes, but a thumbnail must never supply the detail view.
         // Revisions are session-local; edits explicitly evict the stable disk entry.
         let request = PhotoDisk.request(diskKey)
+        let thumbnailRequest = PhotoDisk.request(diskKey + "/thumbnail")
         let original = originals.object(forKey: scope)
         let maximum = large ? 1600 : 500
         var bytes = original as Data?
         if bytes == nil { bytes = await PhotoDisk.read(request) }
+        var isThumbnail = false
+        if bytes == nil && !large {
+            bytes = await PhotoDisk.read(thumbnailRequest)
+            isThumbnail = bytes != nil
+        }
         try Task.checkCancellation()
         let data: Data
         let image: CGImage
@@ -375,14 +384,23 @@ private enum PhotoDisk {
             image = decoded
         } else {
             try Task.checkCancellation()
-            data = try await download()
+            let api = try client()
+            if large || (legacyUntil[api.server] ?? .distantPast) > Date() {
+                data = try await api.photo(id: id)
+                isThumbnail = false
+            } else {
+                let result = try await api.preview(id: id)
+                data = result.data
+                isThumbnail = result.isThumbnail
+                if !isThumbnail { legacyUntil[api.server] = Date().addingTimeInterval(600) }
+            }
             try Task.checkCancellation()
             image = try await PhotoThumbnail.decode(data, maximum: maximum)
             try Task.checkCancellation()
-            PhotoDisk.save(data, for: request)
+            PhotoDisk.save(data, for: isThumbnail ? thumbnailRequest : request)
         }
         try Task.checkCancellation()
-        if original == nil {
+        if !isThumbnail && original == nil {
             originals.setObject(data as NSData, forKey: scope, cost: data.count)
         }
         let bitmap = UIImage(cgImage: image)
@@ -511,9 +529,9 @@ struct ServerPhoto: View {
             failed = false
             do {
                 let diskKey = "\(state.connection.tokenSlot)-\(id)"
-                rendered = try await PhotoCache.image(key: key, diskKey: diskKey, large: large) {
+                rendered = try await PhotoCache.image(key: key, diskKey: diskKey, large: large, id: id) {
                     downloading = true
-                    return try await state.client().photo(id: id)
+                    return try state.client()
                 }
             } catch {
                 if !Task.isCancelled { failed = true }

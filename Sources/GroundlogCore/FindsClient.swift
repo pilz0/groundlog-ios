@@ -28,7 +28,8 @@ public struct FindsClient: Sendable {
         request.timeoutInterval = 30
         request.httpMethod = method
         request.httpBody = body
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let jpeg = components.last == "photo" || components.last == "thumbnail"
+        request.setValue(jpeg ? "image/jpeg" : "application/json", forHTTPHeaderField: "Accept")
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         if let credentials {
             guard credentials.server == server else { throw GroundlogError.mismatchedEndpoint }
@@ -42,7 +43,7 @@ public struct FindsClient: Sendable {
         }
         let result = try await transport.send(request, limit: limit)
         guard (200...299).contains(result.status) else {
-            if [401, 403, 404, 429].contains(result.status) { throw GroundlogError.http(result.status) }
+            if (components.last == "thumbnail" && [405, 501].contains(result.status)) || [401, 403, 404, 429].contains(result.status) { throw GroundlogError.http(result.status) }
             // Error text is defined by the site operator. Never display provider response bodies.
             if let message = try? JSONDecoder().decode(SiteError.self, from: result.body),
                 !message.error.isEmpty, message.error.count <= 200
@@ -74,6 +75,21 @@ public struct FindsClient: Sendable {
 
     public func find(id: Int) async throws -> Find {
         try await decode(Find.self, data: request(["finds", try recordID(id)]))
+    }
+
+    /// A legacy server may return a not-found response or its HTML landing page.
+    public func preview(id: Int) async throws -> (data: Data, isThumbnail: Bool) {
+        do {
+            let data = try await request(["finds", try recordID(id), "thumbnail"], limit: 4 * 1024 * 1024)
+            try validateJPEG(data)
+            return (data, true)
+        } catch GroundlogError.http(let status) where [404, 405, 501].contains(status) {
+            // Only treat a missing route as unsupported if the original succeeds.
+        } catch GroundlogError.invalidPhoto {
+            // Some servers serve HTML for unrecognized routes.
+        }
+        try Task.checkCancellation()
+        return (try await photo(id: id), false)
     }
 
     public func photo(id: Int) async throws -> Data {
