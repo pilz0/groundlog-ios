@@ -264,16 +264,49 @@ private struct FindTile: View {
 }
 
 @MainActor enum PhotoCache {
-    static let store: NSCache<NSString, UIImage> = {
-        let cache = NSCache<NSString, UIImage>()
-        cache.totalCostLimit = 22 * 1024 * 1024
+    private static let previews: NSCache<NSString, UIImage> = cache(megabytes: 22)
+    private static let details: NSCache<NSString, UIImage> = cache(megabytes: 32)
+    private static let originals: NSCache<NSString, NSData> = cache(megabytes: 24)
+
+    private static func cache<Value: AnyObject>(megabytes: Int) -> NSCache<NSString, Value> {
+        let cache = NSCache<NSString, Value>()
+        cache.totalCostLimit = megabytes * 1024 * 1024
         return cache
-    }()
+    }
+
+    static func key(tokenSlot: String, id: Int, revision: Int) -> String {
+        "\(tokenSlot)-\(id)-\(revision)"
+    }
 
     static func evict(tokenSlot: String, id: Int, revision: Int) {
-        for large in [false, true] {
-            store.removeObject(forKey: "\(tokenSlot)-\(id)-\(large)-\(revision)" as NSString)
+        let scope = key(tokenSlot: tokenSlot, id: id, revision: revision) as NSString
+        previews.removeObject(forKey: scope)
+        details.removeObject(forKey: scope)
+        originals.removeObject(forKey: scope)
+    }
+
+    static func image(key: String, large: Bool, download: () async throws -> Data) async throws -> UIImage {
+        let scope = key as NSString
+        let store = large ? details : previews
+        if let cached = store.object(forKey: scope) { return cached }
+
+        // Both sizes use the same download. Only retain bytes that decoded successfully.
+        let original = originals.object(forKey: scope)
+        let data: Data
+        if let original {
+            data = original as Data
+        } else {
+            data = try await download()
+            try Task.checkCancellation()
         }
+        let image = try await PhotoThumbnail.decode(data, maximum: large ? 1600 : 500)
+        try Task.checkCancellation()
+        if original == nil {
+            originals.setObject(data as NSData, forKey: scope, cost: data.count)
+        }
+        let bitmap = UIImage(cgImage: image)
+        store.setObject(bitmap, forKey: scope, cost: image.bytesPerRow * image.height)
+        return bitmap
     }
 }
 
@@ -281,39 +314,41 @@ struct ServerPhoto: View {
     @EnvironmentObject private var state: AppState
     let id: Int
     let large: Bool
+    @GestureState private var pinch: MagnifyGesture.Value? = nil
     @State private var rendered: UIImage?
     @State private var failed = false
 
     private var key: String {
-        "\(state.connection.tokenSlot)-\(id)-\(large)-\(state.photoRevisions[id, default: 0])"
+        PhotoCache.key(tokenSlot: state.connection.tokenSlot, id: id, revision: state.photoRevisions[id, default: 0])
     }
 
     var body: some View {
         Group {
             if let rendered {
-                Image(uiImage: rendered).resizable().aspectRatio(contentMode: large ? .fit : .fill)
+                let image = Image(uiImage: rendered).resizable()
+                if large {
+                    image.scaledToFit()
+                        .scaleEffect(max(1, pinch?.magnification ?? 1), anchor: pinch?.startAnchor ?? .center)
+                        .clipped()
+                        .gesture(MagnifyGesture().updating($pinch) { value, state, _ in
+                            state = value
+                        })
+                } else {
+                    image.scaledToFill()
+                }
             } else if failed {
                 Label("Photo unavailable", systemImage: "photo").font(.caption).foregroundStyle(.secondary)
             } else {
                 ProgressView()
             }
         }
-        .task(id: key) {
+        .task(id: "\(key)-\(large)") {
             rendered = nil
             failed = false
-            let scope = key as NSString
-            if let cached = PhotoCache.store.object(forKey: scope) {
-                rendered = cached
-                return
-            }
             do {
-                let data = try await state.client().photo(id: id)
-                try Task.checkCancellation()
-                let image = try await PhotoThumbnail.decode(data, maximum: large ? 1600 : 500)
-                try Task.checkCancellation()
-                let bitmap = UIImage(cgImage: image)
-                PhotoCache.store.setObject(bitmap, forKey: scope, cost: image.bytesPerRow * image.height)
-                rendered = bitmap
+                rendered = try await PhotoCache.image(key: key, large: large) {
+                    try await state.client().photo(id: id)
+                }
             } catch {
                 if !Task.isCancelled { failed = true }
             }
